@@ -1,116 +1,55 @@
-from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import os
+import re
+import bcrypt
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-import bcrypt
-from cryptography.fernet import Fernet, InvalidToken
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-import jwt
+from cryptography.fernet import Fernet
+from jose import JWTError, jwt
 
-import hmac
-import hashlib
-import re
+from src.backend.app.core.config import settings
 
-# --- Chaves e Configurações de Segurança ---
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "CHAVE_REMOVIDA")
-JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 8)))
+FERNET_CIPHER = Fernet(settings.SECRET_ENCRYPTION_KEY.encode("utf-8"))
+BLIND_INDEX_SALT = getattr(settings, "BLIND_INDEX_SALT", settings.SECRET_KEY)
 
-CHAVE_SERIALIZER = os.getenv("CHAVE_SERIALIZER", JWT_SECRET_KEY)
-serializer = URLSafeTimedSerializer(CHAVE_SERIALIZER)
 
-# Inicialização resiliente da cifra Fernet
-ENCRYPTION_KEY = os.getenv("SECRET_ENCRYPTION_KEY")
-try:
-    fernet = Fernet(ENCRYPTION_KEY.encode()) if ENCRYPTION_KEY else None
-except (ValueError, Exception):
-    fernet = None
-
-BLIND_INDEX_SALT = os.getenv("BLIND_INDEX_SALT", "SALT_DETERMINISTICO_2026")
-
-# --- Senhas (Bcrypt) ---
-
-def gerar_hash_senha(senha_plana: str) -> str:
-    """Gera o hash seguro bcrypt respeitando o limite do algoritmo (72 bytes)."""
-    senha_bytes = senha_plana.encode("utf-8")[:72]
+def gerar_hash_senha(senha: str) -> str:
+    """Gera hash bcrypt com salt automático."""
+    # Trunca em 72 bytes por especificação do algoritmo bcrypt
+    senha_bytes = senha.encode("utf-8")[:72]
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(senha_bytes, salt).decode("utf-8")
 
 
 def verificar_senha(senha_plana: str, senha_hash: str) -> bool:
-    """Compara a senha em texto plano com o hash gravado."""
-    senha_bytes = senha_plana.encode("utf-8")[:72]
-    hash_bytes = senha_hash.encode("utf-8")
-    return bcrypt.checkpw(senha_bytes, hash_bytes)
-
-
-# --- Criptografia Simétrica (Fernet / AES) ---
-
-def encrypt_data(plain_text: Optional[str]) -> Optional[str]:
-    """Criptografa o texto legível para salvar no banco."""
-    if not plain_text or not fernet:
-        return plain_text
-    return fernet.encrypt(str(plain_text).strip().encode("utf-8")).decode("utf-8")
-
-
-def decrypt_data(cipher_text: Optional[str]) -> Optional[str]:
-    """Descriptografa o dado cifrado em memória para leitura."""
-    if not cipher_text or not fernet:
-        return cipher_text
+    """Verifica se a senha em texto plano bate com o hash armazenado."""
     try:
-        return fernet.decrypt(str(cipher_text).encode("utf-8")).decode("utf-8")
-    except (InvalidToken, Exception):
-        return cipher_text  # Fallback caso o dado já esteja em texto puro
+        senha_bytes = senha_plana.encode("utf-8")[:72]
+        hash_bytes = senha_hash.encode("utf-8")
+        return bcrypt.checkpw(senha_bytes, hash_bytes)
+    except Exception:
+        return False
 
 
-# --- Tokens de Sessão (JWT) ---
-
-def criar_token_acesso(
-    dados: Dict[str, Any], expira_em: Optional[timedelta] = None
-) -> str:
-    """Gera um token JWT assinado contendo dados de identificação e perfil."""
-    payload = dados.copy()
-    agora = datetime.now(timezone.utc)
-
-    if expira_em:
-        expiracao = agora + expira_em
-    else:
-        expiracao = agora + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-
-    payload.update({"exp": expiracao, "iat": agora})
-    return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
-
-
-def decodificar_token_acesso(token: str) -> Optional[Dict[str, Any]]:
-    """Decodifica e valida a assinatura e expiração do JWT."""
-    try:
-        return jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
-    except jwt.PyJWTError:
+def encriptar_dado(dado: Optional[str]) -> Optional[str]:
+    if not dado:
         return None
+    return FERNET_CIPHER.encrypt(str(dado).encode("utf-8")).decode("utf-8")
 
 
-# --- Tokens de Aprovação por E-mail (ItsDangerous) ---
-
-def gerar_token_aprovacao(usuario_id: int) -> str:
-    """Gera uma assinatura segura temporal para validação de cadastro via URL."""
-    return serializer.dumps(usuario_id, salt="aprovacao-usuario")
-
-
-def validar_token_aprovacao(token: str, max_horas: int = 48) -> int:
-    """Decodifica o token assinado e extrai o ID do usuário liberado."""
-    max_idade_segundos = max_horas * 3600
+def decriptar_dado(dado_cifrado: Optional[str]) -> Optional[str]:
+    if not dado_cifrado:
+        return None
     try:
-        usuario_id = serializer.loads(
-            token, salt="aprovacao-usuario", max_age=max_idade_segundos
-        )
-        return int(usuario_id)
-    except SignatureExpired:
-        raise ValueError("O link de aprovação expirou.")
-    except BadSignature:
-        raise ValueError("Link de aprovação inválido ou corrompido.")
+        return FERNET_CIPHER.decrypt(dado_cifrado.encode("utf-8")).decode("utf-8")
+    except Exception:
+        return "[DADO CORROMPIDO]"
+
 
 def gerar_blind_index(documento: Optional[str]) -> Optional[str]:
-    """Gera um hash HMAC-SHA256 determinístico para busca exata O(1)."""
+    """Gera hash determinístico para busca exata sem expor o CNPJ/CPF."""
     if not documento:
         return None
     doc_limpo = re.sub(r"\D", "", str(documento)).strip()
@@ -123,3 +62,18 @@ def gerar_blind_index(documento: Optional[str]) -> Optional[str]:
         doc_limpo.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
+
+
+def criar_token_acesso(dados: Dict[str, Any], expira_em: Optional[timedelta] = None) -> str:
+    payload = dados.copy()
+    agora = datetime.now(timezone.utc)
+    duracao = expira_em or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    payload.update({"iat": agora, "exp": agora + duracao})
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def verificar_token_acesso(token: str) -> Optional[Dict[str, Any]]:
+    try:
+        return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except JWTError:
+        return None
