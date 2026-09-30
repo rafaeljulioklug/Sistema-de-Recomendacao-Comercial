@@ -9,6 +9,12 @@ from src.backend.app.services.comercial_service import ComercialService
 from src.backend.app.services.associacao_service import AssociacaoService
 
 
+@pytest.fixture(autouse=True)
+def ibge_sem_rede(monkeypatch):
+    from src.backend.app.services.ibge_service import IBGEService
+    monkeypatch.setattr(IBGEService, "obter_regiao_imediata", lambda cidade, uf: "Blumenau" if uf == "SC" else None)
+
+
 def cabecalhos():
     return pd.DataFrame([
         {"pedido": "1", "fabrica": "Fábrica A", "cliente": "Cliente Alfa", "cnpj_cpf": "11111111000111",
@@ -113,10 +119,15 @@ def xlsx(df):
 
 def test_fluxo_api_carga_painel_cliente_alertas(client, token_admin):
     headers = {"Authorization": f"Bearer {token_admin}"}
-    resposta = client.post("/api/v1/cargas/excel", headers=headers, files={
+    arquivos = {
         "arquivo_cabecalho": ("pedidos.xlsx", xlsx(cabecalhos())),
         "arquivo_itens": ("itens.xlsx", xlsx(itens())),
-    })
+    }
+    previa = client.post("/api/v1/cargas/conferir", headers=headers, files=arquivos)
+    assert previa.status_code == 200, previa.text
+    assert client.get("/api/v1/cargas/historico", headers=headers).json() == []
+    resposta = client.post("/api/v1/cargas/excel", headers=headers, files=arquivos,
+                          data={"token_conferencia": previa.json()["token_conferencia"], "vendas_comissao": "true"})
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["pedidos_sem_itens"] == 1
     painel = client.get("/api/v1/comercial/painel?mes=2026-08", headers=headers)
@@ -130,6 +141,45 @@ def test_fluxo_api_carga_painel_cliente_alertas(client, token_admin):
     historico = client.get("/api/v1/cargas/historico", headers=headers).json()
     assert len(historico) == 1
     assert historico[0]["processados"] == 2
+
+
+def test_conferencia_nao_grava_e_nao_aceita_arquivos_alterados(client, token_admin, db_session):
+    headers = {"Authorization": f"Bearer {token_admin}"}
+    arquivos = {"arquivo_cabecalho": ("pedidos.xlsx", xlsx(cabecalhos())), "arquivo_itens": ("itens.xlsx", xlsx(itens()))}
+    previa = client.post("/api/v1/cargas/conferir", headers=headers, files=arquivos)
+    assert previa.status_code == 200, previa.text
+    assert db_session.query(Venda).count() == db_session.query(Cliente).count() == db_session.query(Fabrica).count() == 0
+    dados = {"token_conferencia": previa.json()["token_conferencia"], "vendas_comissao": "true"}
+    modificados = {**arquivos, "arquivo_itens": ("itens.xlsx", xlsx(itens().assign(quantidade=20)))}
+    assert client.post("/api/v1/cargas/excel", headers=headers, files=modificados, data=dados).status_code == 409
+    assert db_session.query(Venda).count() == 0
+    assert client.post("/api/v1/cargas/excel", headers=headers, files=arquivos, data={**dados, "vendas_comissao": "false"}).status_code == 422
+    assert client.post("/api/v1/cargas/excel", headers=headers, files=arquivos, data=dados).status_code == 200
+    assert client.post("/api/v1/cargas/excel", headers=headers, files=arquivos, data=dados).status_code == 409
+
+
+def test_somente_tipo_venda_e_aceito(db_session):
+    with pytest.raises(ValueError, match="somente pedidos"):
+        ExcelService(db_session)._validar_e_salvar(cabecalhos().assign(tipo_pedido="Bonificação"), itens())
+    assert db_session.query(Venda).count() == 0
+    ExcelService(db_session)._validar_e_salvar(cabecalhos().assign(tipo_pedido="Venda"), itens())
+
+
+def test_abertura_fabrica_diferente_de_cliente_novo(db_session):
+    service = ExcelService(db_session)
+    cab = cabecalhos()
+    cab.loc[0, "data"] = "01/07/2026"
+    cab.loc[1, "vendedor"] = "Bruno"
+    recompra = cab.iloc[[1]].assign(pedido="3", data="20/08/2026")
+    service._validar_e_salvar(pd.concat([cab, recompra], ignore_index=True), itens())
+    painel = ComercialService(db_session).painel("2026-08")
+    assert painel["indicadores"]["clientes_novos"] == 0
+    assert painel["indicadores"]["aberturas_cliente_fabrica"] == 1
+    assert painel["aberturas"][0]["novo_no_escritorio"] is False
+    assert painel["regioes"] == [{"nome": "Blumenau", "uf": "SC", "valor": 400}]
+    from src.backend.app.models import Vendedor
+    ana = db_session.query(Vendedor).filter_by(nome="Ana").one()
+    assert ComercialService(db_session).painel("2026-08", ana.id)["indicadores"]["aberturas_cliente_fabrica"] == 0
 
 
 def test_rotas_operacionais_exigem_login(client):
@@ -205,6 +255,27 @@ def test_colunas_do_relatorio_erp_sao_reconhecidas(db_session, tmp_path):
     assert cab.loc[0, "vendedor"] == "Ana"
     service._validar_e_salvar(cab, itens())
     assert db_session.query(Cliente).one().grupo_economico == "Rede Alfa"
+
+
+def test_layout_erp_com_cabecalho_na_linha_11(db_session, tmp_path):
+    arquivo = tmp_path / "relatorio.xlsx"
+    dados = pd.DataFrame([{"Data de emissão": "29/09/2026", "Pedido": "10004", "Representada": "BIANPLAST",
+                          "Razão Social": "Cliente exemplo", "Nome Fantasia": "Loja exemplo",
+                          "CNPJ/CPF": "12345678000195", "Cidade": "CURITIBA", "Estado": "PR",
+                          "Rede de clientes": "Rede exemplo", "Vendedor(a)": "Carlos",
+                          "Tipo do pedido": "Venda", "Total em produtos": "4.349,00"}])
+    with pd.ExcelWriter(arquivo) as writer:
+        pd.DataFrame([['Relatório de vendas'], ['Filtros'], ['Tipo de pedido: Venda'],
+                      ['Situação dos pedidos: Pedidos concluídos']]).to_excel(writer, index=False, header=False)
+        dados.to_excel(writer, index=False, startrow=10)
+    service = ExcelService(db_session)
+    cab = service._limpar_excel_cabecalho(arquivo)
+    previa = service.conferir(cab, itens().iloc[:0])
+    assert cab.loc[0, "cnpj_cpf"] == "12345678000195"
+    assert cab.loc[0, "tipo_pedido"] == "Venda"
+    assert previa["valor_total"] == 4349
+    assert previa["pedidos_sem_itens"] == 1
+    assert db_session.query(Venda).count() == 0
 
 
 def test_totalizador_do_relatorio_produtos_nao_vira_item(db_session, tmp_path):
