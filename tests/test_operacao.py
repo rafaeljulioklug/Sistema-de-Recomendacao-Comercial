@@ -29,6 +29,31 @@ def itens():
                           "quantidade": 10, "preco_unitario": 10}])
 
 
+@pytest.mark.parametrize("hoje", [date(2026, 8, 1), date(2026, 8, 31), date(2026, 12, 1)])
+def test_api_sincroniza_mes_corrente(client, token_admin, db_session, monkeypatch, hoje):
+    monkeypatch.setattr("src.backend.app.services.excel_service.hoje_comercial", lambda: hoje)
+    cab = cabecalhos()
+    cab["data"] = hoje.strftime("%d/%m/%Y")
+    arquivos = {"arquivo_cabecalho": ("pedidos.xlsx", xlsx(cab)),
+                "arquivo_itens": ("itens.xlsx", xlsx(itens()))}
+    headers = {"Authorization": f"Bearer {token_admin}"}
+    dados = {"modo": "sincronizar_mes", "mes": hoje.strftime("%Y-%m")}
+    previa = client.post("/api/v1/cargas/conferir", headers=headers, files=arquivos, data=dados)
+    assert previa.status_code == 200, previa.text
+    dados.update(token_conferencia=previa.json()["token_conferencia"],
+                 vendas_comissao="true", confirmar_sincronizacao="true")
+    resposta = client.post("/api/v1/cargas/excel", headers=headers, files=arquivos, data=dados)
+    assert resposta.status_code == 200, resposta.text
+    assert db_session.query(Venda).count() == 2
+    assert db_session.query(ItemVenda).one().quantidade == 10
+
+
+def test_sincronizacao_rejeita_mes_futuro(monkeypatch):
+    monkeypatch.setattr("src.backend.app.services.excel_service.hoje_comercial", lambda: date(2026, 12, 31))
+    with pytest.raises(ValueError, match="mês futuro"):
+        ExcelService._periodo_sincronizacao("sincronizar_mes", "2027-01")
+
+
 def test_pedido_direto_fabrica_conta_em_indicadores_e_dossie(db_session):
     ExcelService(db_session)._validar_e_salvar(cabecalhos(), itens())
     painel = ComercialService(db_session).painel("2026-08")["indicadores"]

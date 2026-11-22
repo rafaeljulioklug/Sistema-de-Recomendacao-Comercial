@@ -20,8 +20,7 @@ export default function Importacao({ aoImportar }) {
   const [versao, definirVersao] = useState(0)
   const [mes, definirMes] = useState('')
   const hoje = dataLocal()
-  const [ano, mesAtual] = hoje.split('-').map(Number)
-  const ultimoMesEncerrado = mesAtual === 1 ? `${ano - 1}-12` : `${ano}-${String(mesAtual - 1).padStart(2, '0')}`
+  const mesAtual = hoje.slice(0, 7)
   const envio = useAcao()
   const enviando = envio.executando
   const historico = useDados('/cargas/historico', versao)
@@ -47,12 +46,12 @@ export default function Importacao({ aoImportar }) {
   }
 
   return (
-    <Pagina titulo="Importação de dados" descricao="Sincronize um mês encerrado por vez." className="tela-importacao">
+    <Pagina titulo="Importação de dados" descricao="Atualize um mês por vez, incluindo o mês corrente." className="tela-importacao">
       <Cartao titulo="Importar planilhas">
         <form onSubmit={importar} className="formulario-carga">
-          <label>Mês a sincronizar<input type="month" required value={mes} max={ultimoMesEncerrado} disabled={enviando}
+          <label>Mês a sincronizar<input type="month" required value={mes} max={mesAtual} disabled={enviando}
             onChange={(e) => { definirMes(e.target.value); descartarConferencia(); definirResultado(null) }} /></label>
-          <p>Use a exportação completa do mês, de todos os vendedores e fábricas. Confira as inclusões, alterações e exclusões antes de confirmar. Outros meses serão preservados.</p>
+          <p>Envie todas as vendas do mês selecionado, de todos os vendedores e fábricas. Para o mês corrente, inclua todas as vendas registradas até a data da exportação. Pedidos desse mês ausentes das planilhas serão excluídos na sincronização. Confira as inclusões, alterações e exclusões antes de confirmar.</p>
           <label>
             1. Cabeçalhos dos pedidos
             <input type="file" accept=".xls,.xlsx" required disabled={enviando} onChange={selecionarArquivo(definirCabecalho)} />
