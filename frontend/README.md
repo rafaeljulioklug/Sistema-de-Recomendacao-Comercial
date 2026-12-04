@@ -26,4 +26,3 @@ O backend serve frontend/dist quando SERVE_FRONTEND=true. O Dockerfile na raiz r
 
 O menu oferece Dashboard, Clientes 360º, Alertas e Importação. Administradores também aprovam cadastros em Usuários. Os dados vêm das planilhas importadas, sem métricas demonstrativas. Recomendações só aparecem quando há histórico de itens suficiente.
 
-Veja ../docs/IMPLANTACAO.md para configuração de Neon/Render, regras de importação e inatividade.

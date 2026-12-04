@@ -46,7 +46,7 @@ Para desenvolver a interface, execute `npm run dev` em `frontend` com a API na p
 
 ## Implantação e operação
 
-Veja [o guia do Neon e Render](docs/IMPLANTACAO.md). O Dockerfile compila o frontend e publica interface e API no mesmo serviço. `render.yaml` oferece uma configuração Blueprint alternativa.
+O Dockerfile compila o frontend e publica interface e API no mesmo serviço. `render.yaml` oferece uma configuração Blueprint alternativa.
 
 ## Verificar
 

@@ -222,3 +222,14 @@ __pycache__/
 .env
 alembic/versions/*.py  # Se preferir não versionar o histórico inicial
 .DS_Store
+
+# Dados reais da empresa: nunca versionar
+data/raw/
+*.xls
+*.xlsx
+
+# Saídas geradas e ferramentas locais
+frontend/test-results/
+output/
+.claude/
+skills-lock.json
