@@ -128,6 +128,7 @@ class ClienteService:
             "valor_comprado": round(sum({r.venda_id: r.valor_total for r in registros}.values()), 2),
             "pedidos_emitidos": len({r.venda_id for r in registros if r.nova_compra}),
             "produtos_sem_confirmacao": self._analisar_produtos_sem_confirmacao(registros_comerciais),
+            "produtos_comprados": self._listar_produtos_comprados(registros_comerciais),
         }
 
         if not registros:
@@ -314,6 +315,19 @@ class ClienteService:
                 )
 
         return abandonados
+
+    @staticmethod
+    def _listar_produtos_comprados(registros) -> List[Dict[str, Any]]:
+        """Produtos com itens conhecidos no escopo, usados para selecionar o antecedente das compras conjuntas."""
+        produtos: Dict[int, Dict[str, Any]] = {}
+        for r in registros:
+            if r.produto_id is None:
+                continue
+            p = produtos.setdefault(r.produto_id, {
+                "produto_id": r.produto_id, "sku": r.sku, "nome": r.produto_nome,
+                "fabrica_id": r.fabrica_id, "fabrica": r.fabrica_nome, "ultima_compra": r.data_venda})
+            p["ultima_compra"] = max(p["ultima_compra"], r.data_venda)
+        return sorted(produtos.values(), key=lambda p: (p["fabrica"] or "", p["nome"] or "", p["sku"] or ""))
 
     @staticmethod
     def _analisar_produtos_sem_confirmacao(registros):

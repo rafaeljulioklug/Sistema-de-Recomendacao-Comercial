@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -19,5 +19,10 @@ class TokenResponse(BaseModel):
     usuario_nome: str
     usuario_email: EmailStr
     usuario_perfil: str
+    usuario_vendedor_id: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class AcessoUsuarioRequest(BaseModel):
+    perfil: Literal["admin", "gestor", "vendedor"]
+    vendedor_id: Optional[int] = None

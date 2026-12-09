@@ -94,4 +94,5 @@ class AuthService:
             "usuario_nome": usuario.nome,
             "usuario_email": usuario.email,
             "usuario_perfil": usuario.perfil,
+            "usuario_vendedor_id": usuario.vendedor_id,
         }

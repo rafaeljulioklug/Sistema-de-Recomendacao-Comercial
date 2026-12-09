@@ -5,6 +5,7 @@ import Tabela from '../Tabela'
 import ListaProdutos from './ListaProdutos'
 import RitmoCompras from './RitmoCompras'
 import ExportarVisita from './ExportarVisita'
+import ComprasConjuntas from './ComprasConjuntas'
 import OrigemInformacao from '../OrigemInformacao'
 import useDados from '../../hooks/useDados'
 import { montarCaminho } from '../../servicos/api'
@@ -29,6 +30,7 @@ export default function FichaCliente({ clienteId, rede, fabrica, aoConsultarCada
         <a href="#ficha-reposicao">Recomprar</a>
         <a href="#ficha-abandono">Recuperar produtos</a>
         <a href="#ficha-mix">Ampliar mix</a>
+        <a href="#ficha-conjuntas">Compras conjuntas</a>
         <a href="#ficha-fabricas">Ver fábricas</a>
       </nav>
       <ExportarVisita key={`${clienteId}:${rede}:${fabrica}`} cliente={cliente} rede={rede} fabrica={fabrica} />
@@ -108,6 +110,7 @@ export default function FichaCliente({ clienteId, rede, fabrica, aoConsultarCada
             )} />
           </ListaOuVazio>
         </Cartao>
+        <ComprasConjuntas key={`${clienteId}:${rede}:${fabrica}`} cliente={cliente} />
         <Cartao titulo="Sugestões de fábricas">
           <ListaOuVazio itens={cliente.sugestoes_fabricas} vazio="Nenhuma sugestão de nova fábrica com o histórico disponível.">
             <ul>{cliente.sugestoes_fabricas.map((f) => <li key={f.id}><strong>{f.nome}</strong><p>{f.motivo}</p></li>)}</ul>

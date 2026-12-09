@@ -65,3 +65,35 @@ def test_token_aprovacao_email():
 
     with pytest.raises(ValueError, match="inválido"):
         validar_token_aprovacao(token + "corrompido")
+
+
+def _token(client, email, senha):
+    return {"Authorization": "Bearer " + client.post("/api/v1/auth/login", data={"username": email, "password": senha}).json()["access_token"]}
+
+
+def test_admin_define_perfil_vendedor_e_carteira(client, db_session, usuario_admin):
+    from src.backend.app.models import Usuario, Vendedor
+    from src.backend.app.core.security import gerar_hash_senha
+    ana = Vendedor(nome="Ana")
+    novo = Usuario(nome="Novo", email="novo@teste.com", senha_hash=gerar_hash_senha("senha123"), perfil="admin", aprovado=True)
+    db_session.add_all([ana, novo]); db_session.commit()
+    admin = _token(client, "admin@teste.com", "admin123")
+    rota = f"/api/v1/auth/usuarios/{novo.id}/acesso"
+
+    assert client.put(rota, json={"perfil": "vendedor"}, headers=admin).status_code == 422
+    assert client.put(rota, json={"perfil": "vendedor", "vendedor_id": 999}, headers=admin).status_code == 404
+    resposta = client.put(rota, json={"perfil": "vendedor", "vendedor_id": ana.id}, headers=admin)
+    assert resposta.status_code == 200 and resposta.json()["vendedor_id"] == ana.id
+
+    sessao = client.post("/api/v1/auth/login", data={"username": "novo@teste.com", "password": "senha123"}).json()
+    assert sessao["usuario_perfil"] == "vendedor" and sessao["usuario_vendedor_id"] == ana.id
+    vendedor = {"Authorization": "Bearer " + sessao["access_token"]}
+    assert client.get("/api/v1/auth/me", headers=vendedor).json()["vendedor_id"] == ana.id
+    assert client.put(rota, json={"perfil": "admin"}, headers=vendedor).status_code == 403
+
+    assert client.put(rota, json={"perfil": "gestor", "vendedor_id": ana.id}, headers=admin).json()["vendedor_id"] is None
+
+
+def test_admin_nao_altera_o_proprio_perfil(client, usuario_admin):
+    admin = _token(client, "admin@teste.com", "admin123")
+    assert client.put(f"/api/v1/auth/usuarios/{usuario_admin.id}/acesso", json={"perfil": "gestor"}, headers=admin).status_code == 400

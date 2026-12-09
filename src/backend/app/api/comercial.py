@@ -36,7 +36,9 @@ def vendedores(db: Session = Depends(get_db)):
 @router.get("/alertas")
 def alertas(vendedor_id: Optional[int] = None, tipo: Optional[str] = None, fabrica_id: Optional[int] = None, situacao: Optional[SituacaoAcao] = None,
             pagina: int = Query(1, ge=1), limite: int = Query(50, ge=1, le=200), rotina: bool = False,
-            db: Session = Depends(get_db)):
+            db: Session = Depends(get_db), usuario: Usuario = Depends(get_usuario_atual)):
+    if usuario.perfil == "vendedor" and usuario.vendedor_id is not None:
+        vendedor_id = usuario.vendedor_id
     registros = ComercialService(db).alertas(vendedor_id, fabrica_id)
     if tipo:
         registros = [r for r in registros if r["tipo"] == tipo]

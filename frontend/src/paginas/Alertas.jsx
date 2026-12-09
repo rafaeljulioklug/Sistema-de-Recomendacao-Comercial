@@ -13,7 +13,7 @@ import { montarCaminho } from '../servicos/api'
 import { situacoesAcompanhamento, tiposAlerta } from '../servicos/alertas'
 import { dataLocal, formatarData, formatarMoeda } from '../servicos/formatacao'
 
-export default function Alertas({ vendedores, aoAbrirCliente, fabricas = [], rotina = false }) {
+export default function Alertas({ vendedores, aoAbrirCliente, fabricas = [], rotina = false, vendedorFixo = null }) {
   const [fabrica, definirFabrica] = useEstadoPagina('alertas.fabrica', '')
   const [tipo, definirTipo] = useEstadoPagina('alertas.tipo', '')
   const [vendedor, definirVendedor] = useEstadoPagina('alertas.vendedor', '')
@@ -21,7 +21,7 @@ export default function Alertas({ vendedores, aoAbrirCliente, fabricas = [], rot
   const [situacao, definirSituacao] = useEstadoPagina('alertas.situacao', '')
   const [sucesso, definirSucesso] = useState('')
   const resposta = useDados(montarCaminho('/comercial/alertas', {
-    pagina, limite: TAMANHO_PAGINA.alertas, tipo, vendedor_id: vendedor, fabrica_id: fabrica, situacao, rotina: rotina || undefined,
+    pagina, limite: TAMANHO_PAGINA.alertas, tipo, vendedor_id: vendedorFixo || vendedor, fabrica_id: fabrica, situacao, rotina: rotina || undefined,
   }))
   useRolagemPagina('alertas', !!resposta.dados)
   const filtrar = (definir) => (valor) => { definir(valor); definirPagina(1) }
@@ -34,7 +34,7 @@ export default function Alertas({ vendedores, aoAbrirCliente, fabricas = [], rot
         <div className="filtros-comerciais faixa-filtros">
         <Seletor rotulo="Acompanhamento" todos="Todos os acompanhamentos" opcoes={situacoesAcompanhamento} valor={situacao} aoMudar={filtrar(definirSituacao)} />
         <Seletor rotulo="Tipo de oportunidade" todos="Todos os alertas" opcoes={tiposAlerta} valor={tipo} aoMudar={filtrar(definirTipo)} />
-        <Seletor rotulo="Vendedor" todos="Toda a equipe" opcoes={vendedores} valor={vendedor} aoMudar={filtrar(definirVendedor)} />
+        {!vendedorFixo && <Seletor rotulo="Vendedor" todos="Toda a equipe" opcoes={vendedores} valor={vendedor} aoMudar={filtrar(definirVendedor)} />}
         <Seletor rotulo="Fábrica" todos="Todas as fábricas" opcoes={fabricas} valor={fabrica} aoMudar={filtrar(definirFabrica)} />
         </div>
       </details>

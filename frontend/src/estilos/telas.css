@@ -301,3 +301,11 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Usuários */
+.acoes-usuario {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

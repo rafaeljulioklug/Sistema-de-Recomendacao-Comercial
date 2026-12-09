@@ -32,7 +32,7 @@ describe('autenticação', () => {
     expect(url).toMatch(/\/api\/v1\/auth\/login$/)
     expect(opcoes.body.get('username')).toBe('pessoa@exemplo.com')
     expect(opcoes.headers.has('Authorization')).toBe(false)
-    expect(usuario).toEqual({ nome: 'Pessoa', email: 'pessoa@exemplo.com', perfil: 'admin' })
+    expect(usuario).toEqual({ nome: 'Pessoa', email: 'pessoa@exemplo.com', perfil: 'admin', vendedor_id: null })
     expect(obterSessao().access_token).toBe('token-teste')
     expect(JSON.stringify(obterSessao())).not.toContain('senha-teste')
   })

@@ -140,5 +140,6 @@ class ClienteDetalhesOut(BaseModel):
     produtos_sem_confirmacao: List[ProdutoSemConfirmacaoOut] = Field(default_factory=list)
     performance_yoy: Optional[YoYOut] = None
     sugestoes_expansao_mix: List[RecomendacaoProdutoOut] = []
+    produtos_comprados: List[dict] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

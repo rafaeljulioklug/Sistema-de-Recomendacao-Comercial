@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
 from src.backend.app.core.database import Base
 from datetime import datetime, timezone
 
@@ -12,6 +12,7 @@ class Usuario(Base):
     senha_hash = Column(String(255), nullable=False)
     perfil = Column(String(50), default="vendedor", nullable=False)  # 'admin', 'vendedor'
     ativo = Column(Boolean, default=True, nullable=False)
+    vendedor_id = Column(Integer, ForeignKey("vendedores.id", ondelete="SET NULL"), nullable=True)  # Vendedor da carteira do perfil 'vendedor'
     aprovado = Column(Boolean, default=False, nullable=False)  # Liberado via link de aprovação
     criado_em = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 

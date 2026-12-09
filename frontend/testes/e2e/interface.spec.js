@@ -693,3 +693,50 @@ test('Hoje mostra um sinal e expande os demais, retorno previsto e acesso aos re
   await menu.getByRole('link', { name: 'Relatórios', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Relatórios', exact: true })).toBeVisible()
 })
+
+test('ficha consulta compras conjuntas com até 20 produtos de uma fábrica', async ({ page }) => {
+  await preparar(page)
+  const comprados = [
+    ...Array.from({ length: 22 }, (_, i) => ({ produto_id: i + 1, fabrica_id: 1, fabrica: 'Fábrica Exemplo',
+      sku: String(5000 + i), nome: `Produto ${i + 1}`, ultima_compra: '2026-08-01' })),
+    { produto_id: 90, fabrica_id: 2, fabrica: 'Outra fábrica', sku: '9000', nome: 'Produto de outra fábrica', ultima_compra: '2026-07-01' },
+  ]
+  await page.route('**/api/v1/clientes/1?*', (route) => route.fulfill({ json: {
+    ...cliente, cliente_id: 1, clientes_agrupados: 1, cadastros_fiscais: [], valor_comprado: 100,
+    pedidos_emitidos: 3, ritmo_compras: null, comparacao_produtos: [], produtos_em_abandono: [],
+    produtos_sem_confirmacao: [], sugestoes_expansao_mix: [], sugestoes_fabricas: [], resumo_fabricas: [],
+    sugestoes_reposicao: [], produtos_comprados: comprados,
+  } }))
+  let enviado
+  await page.route('**/api/v1/clientes/cross-selling?*', (route) => {
+    enviado = { corpo: route.request().postDataJSON(), url: new URL(route.request().url()) }
+    return route.fulfill({ json: [{ produto_id: 50, sku: '7001', nome: 'Produto complementar', fabrica_id: 1,
+      fabrica: 'Fábrica Exemplo', suporte_pct: 12.5, confianca_pct: 60, lift: 2.4, pedidos_analisados: 40,
+      pedidos_com_antecedente: 10, ocorrencias_conjuntas: 6 }] })
+  })
+  await entrar(page)
+  await page.getByRole('link', { name: 'Clientes', exact: true }).click()
+  await page.getByRole('button', { name: 'Abrir ficha', exact: true }).click()
+  const cartao = page.getByRole('region', { name: 'Compras conjuntas' })
+  await expect(cartao.getByText('Produto de outra fábrica')).toHaveCount(0)
+  await cartao.getByLabel('Buscar produto da fábrica').fill('5003')
+  await cartao.getByRole('checkbox').first().check()
+  await cartao.getByLabel('Buscar produto da fábrica').fill('')
+  await cartao.getByRole('button', { name: /Mostrar mais produtos/ }).click()
+  await cartao.getByRole('button', { name: /Mostrar mais produtos/ }).click()
+  const caixas = cartao.getByRole('checkbox')
+  for (let i = 0; i < 22 && (await cartao.getByRole('checkbox', { checked: true }).count()) < 20; i++)
+    if (!(await caixas.nth(i).isChecked())) await caixas.nth(i).check()
+  await expect(cartao.getByText(/20 de até 20 produtos selecionados/)).toBeVisible()
+  await expect(cartao.getByRole('checkbox', { checked: false }).first()).toBeDisabled()
+  await cartao.getByRole('button', { name: 'Ver compras conjuntas' }).click()
+  await expect(cartao.getByText('Fábrica Exemplo · Código 7001', { exact: true })).toBeVisible()
+  await expect(cartao.getByText(/Comprado junto em 6 de 10 pedidos · confiança 60% · suporte 12.5% · lift 2.4/)).toBeVisible()
+  await expect(cartao.getByText(/Base: 40 pedidos da fábrica/)).toBeVisible()
+  expect(enviado.corpo).toHaveLength(20)
+  expect(enviado.corpo).toContain(4)
+  expect(enviado.url.searchParams.get('cliente_id')).toBe('1')
+  await cartao.getByRole('combobox').selectOption({ label: 'Outra fábrica' })
+  await expect(cartao.getByText('Produto de outra fábrica')).toBeVisible()
+  await expect(cartao.getByText(/0 de até 20 produtos selecionados/)).toBeVisible()
+})

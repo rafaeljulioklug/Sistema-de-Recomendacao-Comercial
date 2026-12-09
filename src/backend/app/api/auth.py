@@ -9,11 +9,11 @@ from src.backend.app.core.security import (
     gerar_token_aprovacao,
     validar_token_aprovacao,
 )
-from src.backend.app.schemas.auth import LoginRequest, RegistroUsuarioRequest, TokenResponse
+from src.backend.app.schemas.auth import AcessoUsuarioRequest, LoginRequest, RegistroUsuarioRequest, TokenResponse
 from src.backend.app.services.auth_service import AuthService
 from src.backend.app.services.email_service import EmailService
 from src.backend.app.api.deps import get_usuario_admin, get_usuario_atual
-from src.backend.app.models import Usuario
+from src.backend.app.models import Usuario, Vendedor
 import logging
 
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
@@ -77,13 +77,13 @@ async def registrar_usuario(
 
 @router.get("/me")
 def perfil_atual(usuario: Usuario = Depends(get_usuario_atual)):
-    return {"nome": usuario.nome, "email": usuario.email, "perfil": usuario.perfil}
+    return {"nome": usuario.nome, "email": usuario.email, "perfil": usuario.perfil, "vendedor_id": usuario.vendedor_id}
 
 
 @router.get("/usuarios")
 def listar_cadastros(db: Session = Depends(get_db), _: Usuario = Depends(get_usuario_admin)):
     return [{"id": u.id, "nome": u.nome, "email": u.email, "aprovado": u.aprovado,
-             "ativo": u.ativo, "perfil": u.perfil} for u in db.query(Usuario).order_by(Usuario.id).all()]
+             "ativo": u.ativo, "perfil": u.perfil, "vendedor_id": u.vendedor_id} for u in db.query(Usuario).order_by(Usuario.id).all()]
 
 
 @router.post("/usuarios/{usuario_id}/aprovar")
@@ -91,6 +91,25 @@ def aprovar_cadastro(usuario_id: int, db: Session = Depends(get_db), _: Usuario 
     if not AuthService(db).aprovar_usuario(usuario_id):
         raise HTTPException(404, "Usuário não encontrado.")
     return {"mensagem": "Usuário aprovado."}
+
+
+@router.put("/usuarios/{usuario_id}/acesso")
+def definir_acesso(usuario_id: int, dados: AcessoUsuarioRequest, db: Session = Depends(get_db),
+                   admin: Usuario = Depends(get_usuario_admin)):
+    usuario = db.get(Usuario, usuario_id)
+    if not usuario:
+        raise HTTPException(404, "Usuário não encontrado.")
+    if usuario.id == admin.id and dados.perfil != usuario.perfil:
+        raise HTTPException(400, "Você não pode alterar o próprio perfil.")
+    if dados.perfil == "vendedor":
+        if dados.vendedor_id is None:
+            raise HTTPException(422, "Informe o vendedor vinculado a este usuário.")
+        if not db.get(Vendedor, dados.vendedor_id):
+            raise HTTPException(404, "Vendedor não encontrado.")
+    usuario.perfil = dados.perfil
+    usuario.vendedor_id = dados.vendedor_id if dados.perfil == "vendedor" else None
+    db.commit()
+    return {"id": usuario.id, "perfil": usuario.perfil, "vendedor_id": usuario.vendedor_id}
 
 
 @router.get("/aprovar", response_class=HTMLResponse)

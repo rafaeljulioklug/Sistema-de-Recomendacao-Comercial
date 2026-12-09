@@ -1,14 +1,15 @@
-from typing import Any, Dict, List
+from typing import Annotated, Any, Dict, List
 from pydantic import BaseModel, Field, model_validator
 from fastapi.responses import Response
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from src.backend.app.api.deps import get_db, get_usuario_atual
 from src.backend.app.models.usuario import Usuario
 from src.backend.app.models.cliente import Cliente
 from src.backend.app.schemas.cliente import ClienteOptionOut, ClienteDetalhesOut
-from src.backend.app.services.associacao_service import AssociacaoService
+from src.backend.app.services.associacao_service import (
+    MAXIMO_PRODUTOS_SELECIONADOS, AssociacaoService, SelecaoInvalida)
 from src.backend.app.services.cliente_service import ClienteService
 from src.backend.app.services.recompra_service import RecompraService
 
@@ -69,17 +70,20 @@ def obter_alertas_dashboard(
 
 @router.post("/cross-selling", response_model=List[Dict[str, Any]])
 def obter_cross_selling(
-    produtos_ids: List[int],
+    produtos_ids: Annotated[List[int], Body(min_length=1, max_length=MAXIMO_PRODUTOS_SELECIONADOS)],
     top_n: int = Query(4, ge=1, le=10),
     cliente_id: int | None = None,
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_usuario_atual),
 ):
-    """Sugestão instantânea de venda casada para itens incluídos em cotações/carrinhos."""
+    """Compras conjuntas: até 20 produtos de uma fábrica como antecedente, com suporte, confiança e lift."""
     if cliente_id is not None and db.get(Cliente,cliente_id) is None:
         raise HTTPException(404,'Cliente não encontrado.')
     service = AssociacaoService(db_session=db)
-    return service.recomendar_cross_selling(produto_ids=produtos_ids, top_n=top_n, cliente_id=cliente_id)
+    try:
+        return service.recomendar_cross_selling(produto_ids=produtos_ids, top_n=top_n, cliente_id=cliente_id)
+    except SelecaoInvalida as erro:
+        raise HTTPException(422, str(erro)) from erro
 
 
 @router.get("/{cliente_id}", response_model=ClienteDetalhesOut)

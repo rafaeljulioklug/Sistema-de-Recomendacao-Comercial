@@ -56,12 +56,12 @@ export default function PainelComercial({ usuario, aoSair }) {
       {secao === 'clientes' && <Clientes key={clienteId || 'lista'} inicial={clienteId} fabricaInicial={retorno?.fabrica} origem={retorno?.secao}
         aoVoltar={retorno ? () => { definirCliente(null); definirSecao(retorno.secao); definirRetorno(null) } : null}
         fabricas={fabricas} />}
-      {secao === 'alertas' && <Alertas {...cadastros} rotina={!gestor} aoAbrirCliente={abrirCliente} />}
+      {secao === 'alertas' && <Alertas {...cadastros} rotina={!gestor} vendedorFixo={gestor ? null : usuario.vendedor_id} aoAbrirCliente={abrirCliente} />}
       {secao === 'relatorios' && <Relatorios {...cadastros} />}
       {secao === 'analise' && <AnaliseSistema {...cadastros} />}
       {secao === 'regras' && <RegrasNegocio {...cadastros} gestor={gestor} aoAlterar={atualizar} />}
       {secao === 'importacoes' && gestor && <Importacao aoImportar={atualizar} />}
-      {secao === 'usuarios' && gestor && <Usuarios />}
+      {secao === 'usuarios' && gestor && <Usuarios vendedores={vendedores} usuarioAtual={usuario} />}
     </div></MemoriaPaginas.Provider>
   )
 }

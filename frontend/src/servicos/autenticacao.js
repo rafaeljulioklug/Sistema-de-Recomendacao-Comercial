@@ -12,7 +12,7 @@ export function validarFormulario({ cadastro = false, nome = '', email, senha })
 export async function entrar({ email, senha }) {
   const dados = await solicitar('/auth/login', { method: 'POST',
     body: new URLSearchParams({ username: email.trim(), password: senha }) })
-  const usuario = { nome: dados.usuario_nome, email: dados.usuario_email, perfil: dados.usuario_perfil }
+  const usuario = { nome: dados.usuario_nome, email: dados.usuario_email, perfil: dados.usuario_perfil, vendedor_id: dados.usuario_vendedor_id ?? null }
   salvarSessao({ access_token: dados.access_token, usuario })
   return usuario
 }
