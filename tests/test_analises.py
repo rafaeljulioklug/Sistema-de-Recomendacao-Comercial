@@ -54,7 +54,7 @@ def test_central_e_lista_exibem_uma_rede_apesar_de_cnpj_antigo_inativo(client,to
     cs=[Cliente(razao_social='Cadastro '+str(i),grupo_economico='Rede ativa') for i in range(2)]
     db_session.add_all([f]+cs);db_session.flush()
     for i,dias in enumerate([120,2]):
-        db_session.add(Venda(numero_pedido=str(i),cliente_id=cs[i].id,fabrica_id=f.id,data_venda=date.today()-timedelta(days=dias),valor_total=10))
+        db_session.add(Venda(numero_pedido=str(i),cliente_id=cs[i].id,fabrica_id=f.id,data_venda=hoje_comercial()-timedelta(days=dias),valor_total=10))
     db_session.commit()
     assert ComercialService(db_session).alertas()==[]
     h={'Authorization':f'Bearer {token_admin}'}

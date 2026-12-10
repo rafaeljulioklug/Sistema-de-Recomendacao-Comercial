@@ -5,6 +5,7 @@ from src.backend.app.services.relatorios_service import RelatoriosService
 from src.backend.app.services.cliente_service import ClienteService
 from src.backend.app.services.comercial_service import ComercialService
 from src.backend.app.services.colaborativo_service import ColaborativoService
+from src.backend.app.services.datas import hoje_comercial
 
 
 @pytest.fixture
@@ -15,7 +16,7 @@ def compras_rede(db_session):
     p1, p2 = Produto(sku='COD-1', nome='Produto A', fabrica_id=a.id), Produto(sku='COD-1', nome='Produto B', fabrica_id=b.id)
     db_session.add_all([p1, p2]); db_session.flush()
     def comprar(cliente, produto, dias, preco, pedido, item=True):
-        v=Venda(numero_pedido=pedido, cliente_id=cliente.id, fabrica_id=produto.fabrica_id, data_venda=date.today()-timedelta(days=dias), valor_total=preco*2)
+        v=Venda(numero_pedido=pedido, cliente_id=cliente.id, fabrica_id=produto.fabrica_id, data_venda=hoje_comercial()-timedelta(days=dias), valor_total=preco*2)
         db_session.add(v); db_session.flush()
         if item: db_session.add(ItemVenda(venda_id=v.id, produto_id=produto.id, quantidade=2, preco_unitario=preco))
     comprar(c1,p1,90,10,'1'); comprar(c2,p1,5,12,'2'); comprar(c1,p2,80,7,'3')
@@ -31,7 +32,7 @@ def test_ultimo_preco_e_data_da_mesma_compra_em_toda_rede(db_session, compras_re
     assert {p['fabrica'] for p in r['produtos']}=={'Fábrica A','Fábrica B'}
     atual=next(p for p in r['produtos'] if p['fabrica']=='Fábrica A')
     assert atual['ultimo_preco']==12 and atual['pedido']=='2' and atual['cliente']=='Filial'
-    assert atual['ultima_compra']==(date.today()-timedelta(days=5)).isoformat()
+    assert atual['ultima_compra']==(hoje_comercial()-timedelta(days=5)).isoformat()
     filtrado=RelatoriosService(db_session).produtos_rede('Rede A',b.id)
     assert filtrado['total']==1 and filtrado['produtos'][0]['ultimo_preco']==7
     with pytest.raises(ValueError): RelatoriosService(db_session).produtos_rede('Inexistente')
@@ -47,7 +48,7 @@ def test_filtro_fabrica_consistente_na_lista_ficha_e_painel(client,token_admin,d
     ficha=ClienteService(db_session).obter_dossie_cliente(c1.id,agrupar_rede=True,fabrica_id=b.id)
     assert ficha['valor_comprado']==14 and ficha['pedidos_emitidos']==1
     assert {r['fabrica_id'] for r in ficha['resumo_fabricas']}=={b.id}
-    mes=(date.today()-timedelta(days=80)).strftime('%Y-%m')
+    mes=(hoje_comercial()-timedelta(days=80)).strftime('%Y-%m')
     painel=ComercialService(db_session).painel(mes,fabrica_id=b.id)
     assert painel['indicadores']['venda_total']==14
 
@@ -56,7 +57,7 @@ def test_cliente_inativo_com_tres_fabricas_ocupa_um_card(client,token_admin,db_s
     c=Cliente(razao_social='Cliente inativo'); db_session.add(c); db_session.flush()
     fs=[Fabrica(nome_fantasia='Fábrica '+str(i)) for i in range(3)]
     db_session.add_all(fs); db_session.flush()
-    for i,f in enumerate(fs): db_session.add(Venda(numero_pedido=str(i),cliente_id=c.id,fabrica_id=f.id,data_venda=date.today()-timedelta(days=120),valor_total=100))
+    for i,f in enumerate(fs): db_session.add(Venda(numero_pedido=str(i),cliente_id=c.id,fabrica_id=f.id,data_venda=hoje_comercial()-timedelta(days=120),valor_total=100))
     db_session.commit()
     h={'Authorization':f'Bearer {token_admin}'}
     r=client.get('/api/v1/comercial/alertas',headers=h).json()
@@ -84,7 +85,7 @@ def test_consumo_agregado_sem_misturar_clientes_sem_documento(db_session):
     db_session.add_all([f,c1,c2]); db_session.flush()
     p=Produto(sku='COD',nome='Produto',fabrica_id=f.id); db_session.add(p); db_session.flush()
     for i,c in enumerate([c1,c1,c2]):
-        v=Venda(numero_pedido=str(i),cliente_id=c.id,fabrica_id=f.id,data_venda=date.today(),valor_total=10)
+        v=Venda(numero_pedido=str(i),cliente_id=c.id,fabrica_id=f.id,data_venda=hoje_comercial(),valor_total=10)
         db_session.add(v); db_session.flush(); db_session.add(ItemVenda(venda_id=v.id,produto_id=p.id,quantidade=2,preco_unitario=5))
     db_session.commit()
     perfis=ColaborativoService(db_session)._carregar_perfis_consumo()
