@@ -20,7 +20,7 @@ Envie cabeçalhos e itens do mesmo período, que pode ser um mês ou vários mes
 
 Novos clientes no escritório são identificados pela primeira compra em qualquer fábrica; aberturas cliente–fábrica pela primeira compra naquela fábrica. Os indicadores podem se sobrepor e dependem do histórico importado. O filtro de vendedor atribui a abertura ao vendedor do primeiro pedido. A região imediata é obtida por cidade e UF; falhas do IBGE não impedem importar e aparecem como região não identificada.
 
-## Executar localmente
+## Executar localmente.
 
 Requisitos: Python 3.11/3.12, Node.js 22.12+ e banco PostgreSQL. Na raiz:
 
