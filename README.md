@@ -1,4 +1,4 @@
-# Sistema de Recomendação Comercial
+# Sistema de Recomendação Comercial - Rio Verde Representações
 
 Aplicação React + FastAPI + PostgreSQL para acompanhar vendas e oportunidades do escritório de representação. O frontend usa a API real, com autenticação JWT.
 
