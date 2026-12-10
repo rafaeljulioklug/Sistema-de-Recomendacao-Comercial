@@ -10,7 +10,9 @@ class LoginRequest(BaseModel):
 class RegistroUsuarioRequest(BaseModel):
     nome: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
-    senha: str = Field(..., min_length=6, description="Senha com no mínimo 6 caracteres")
+    senha: str = Field(
+        ..., min_length=6, description="Senha com no mínimo 6 caracteres"
+    )
 
 
 class TokenResponse(BaseModel):
@@ -22,6 +24,7 @@ class TokenResponse(BaseModel):
     usuario_vendedor_id: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
+
 
 class AcessoUsuarioRequest(BaseModel):
     perfil: Literal["admin", "gestor", "vendedor"]

@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 import pandas as pd
 from src.backend.app.services.ritmo_compras import calcular_ritmo
-from src.backend.app.services.excel_service import ExcelService
+from src.backend.app.services.excel_service import ServicoImportacaoPlanilhas
 from src.backend.app.services.cliente_service import ClienteService
 from src.backend.app.models import Cliente, Venda
 
@@ -51,9 +51,9 @@ def test_dossie_compara_quantidades_e_valores_sem_duplicar_pedido(db_session):
     cab, itens = dados()
     # Dois itens no mesmo pedido não podem duplicar seu valor total.
     itens = pd.concat([itens, itens.iloc[[0]].assign(sku="SKU-2")], ignore_index=True)
-    ExcelService(db_session)._validar_e_salvar(cab, itens)
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, itens)
     cid = db_session.query(Cliente).one().id
-    ficha = ClienteService(db_session).obter_dossie_cliente(cid, ref_date=REF)
+    ficha = ClienteService(db_session).obter_dossie_cliente(cid, data_referencia=REF)
     assert ficha["ritmo_compras"]["valor"]["media_habitual"] == 300
     assert ficha["ritmo_compras"]["valor"]["variacao_pct"] == 100
     p = next(p for p in ficha["comparacao_produtos"] if p["sku"] == "SKU-1")
@@ -64,9 +64,9 @@ def test_dossie_compara_quantidades_e_valores_sem_duplicar_pedido(db_session):
 def test_pedido_direto_fabrica_conta_no_valor_sem_inventar_quantidades(db_session):
     cab, itens = dados()
     extra = cab.iloc[[0]].assign(pedido="6", data=REF, valor_total=300)
-    ExcelService(db_session)._validar_e_salvar(pd.concat([cab, extra], ignore_index=True), itens)
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(pd.concat([cab, extra], ignore_index=True), itens)
     cid = db_session.query(Cliente).one().id
-    ficha = ClienteService(db_session).obter_dossie_cliente(cid, ref_date=REF)
+    ficha = ClienteService(db_session).obter_dossie_cliente(cid, data_referencia=REF)
     assert ficha["ritmo_compras"]["valor"]["recente"] == 900
     assert ficha["comparacao_produtos"][0]["status"] == "ITENS_INCOMPLETOS"
     assert ficha["comparacao_produtos"][0]["variacao_pct"] is None
@@ -74,5 +74,5 @@ def test_pedido_direto_fabrica_conta_no_valor_sem_inventar_quantidades(db_sessio
 def test_data_iso_de_excel_nao_troca_dia_e_mes(db_session):
     cab, itens = dados()
     cab = cab.iloc[[0]].assign(data="2026-08-01 00:00:00")
-    ExcelService(db_session)._validar_e_salvar(cab, itens.iloc[0:0])
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, itens.iloc[0:0])
     assert db_session.query(Venda).one().data_venda == date(2026, 8, 1)

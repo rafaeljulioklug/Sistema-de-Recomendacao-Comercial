@@ -9,7 +9,9 @@ class Importacao(Base):
     arquivo = Column(String(255), nullable=False)
     arquivo_itens = Column(String(255), nullable=False)
     usuario = Column(String(150), nullable=False)
-    criado_em = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    criado_em = Column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+    )
     processados = Column(Integer, nullable=False, default=0)
     adicionados = Column(Integer, nullable=False, default=0)
     atualizados = Column(Integer, nullable=False, default=0)

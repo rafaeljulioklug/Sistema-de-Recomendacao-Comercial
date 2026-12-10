@@ -1,4 +1,3 @@
-"""Import compatível; a definição da tabela fica em cliente_analises."""
-from .cliente_analises import FabricaAnalytics
+from .cliente_analises import IndicadoresFabrica
 
-__all__ = ["FabricaAnalytics"]
+__all__ = ["IndicadoresFabrica"]

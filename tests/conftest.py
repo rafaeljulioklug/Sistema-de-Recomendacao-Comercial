@@ -28,12 +28,12 @@ from src.backend.app.core.security import gerar_hash_senha
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
-engine = create_engine(
+motor_banco = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"check_same_thread": False},
     poolclass=StaticPool,
 )
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=motor_banco)
 
 
 @pytest.fixture(autouse=True)
@@ -45,13 +45,13 @@ def mock_email_service():
 
 @pytest.fixture(scope="function")
 def db_session():
-    Base.metadata.create_all(bind=engine)
+    Base.metadata.create_all(bind=motor_banco)
     session = TestingSessionLocal()
     try:
         yield session
     finally:
         session.close()
-        Base.metadata.drop_all(bind=engine)
+        Base.metadata.drop_all(bind=motor_banco)
 
 
 @pytest.fixture(scope="function")

@@ -9,7 +9,7 @@ from src.backend.app.core.security import (
     decodificar_token_acesso,
     gerar_token_aprovacao,
     validar_token_aprovacao,
-    gerar_blind_index,
+    gerar_indice_documento,
 )
 
 
@@ -40,12 +40,12 @@ def test_blind_index_determinismo_e_higienizacao():
     cnpj_formatado = "12.345.678/0001-99"
     cnpj_limpo = "12345678000199"
     
-    hash_1 = gerar_blind_index(cnpj_formatado)
-    hash_2 = gerar_blind_index(cnpj_limpo)
+    hash_1 = gerar_indice_documento(cnpj_formatado)
+    hash_2 = gerar_indice_documento(cnpj_limpo)
     
     assert hash_1 == hash_2
     assert len(hash_1) == 64  # SHA256 hex
-    assert gerar_blind_index(None) is None
+    assert gerar_indice_documento(None) is None
 
 
 def test_jwt_expiracao_e_adulteracao():

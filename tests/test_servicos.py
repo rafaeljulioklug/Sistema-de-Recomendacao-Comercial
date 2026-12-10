@@ -6,14 +6,14 @@ from src.backend.app.models.fabrica import Fabrica
 from src.backend.app.models.produto import Produto
 from src.backend.app.models.venda import Venda
 from src.backend.app.models.item_venda import ItemVenda
-from src.backend.app.services.excel_service import ExcelService
+from src.backend.app.services.excel_service import ServicoImportacaoPlanilhas
 from src.backend.app.services.cliente_service import ClienteService
-from src.backend.app.services.recompra_service import RecompraService
-from src.backend.app.core.security import gerar_blind_index
+from src.backend.app.services.recompra_service import ServicoRecompra
+from src.backend.app.core.security import gerar_indice_documento
 
 
 def test_excel_service_normalizacao_e_conversoes(db_session):
-    service = ExcelService(db_session=db_session)
+    service = ServicoImportacaoPlanilhas(db_session=db_session)
     assert service.normalizar_sku("1024U") == "1024"
     assert service.normalizar_sku("1024u") == "1024"
     assert service.normalizar_sku("SKU-99") == "SKU-99"
@@ -25,7 +25,7 @@ def test_excel_service_normalizacao_e_conversoes(db_session):
 
 def test_busca_hibrida_cliente_service(db_session):
     doc_real = "11.222.333/0001-44"
-    doc_hash = gerar_blind_index(doc_real)
+    doc_hash = gerar_indice_documento(doc_real)
 
     cliente = Cliente(
         razao_social="Distribuidora Catarinense de Bebidas",
@@ -115,15 +115,15 @@ def test_dossie_e_alertas_de_churn_recompra(db_session):
 
     # 1. Teste do Dossiê 360
     service_cliente = ClienteService(db_session=db_session)
-    dossie = service_cliente.obter_dossie_cliente(cliente.id, ref_date=hoje)
+    dossie = service_cliente.obter_dossie_cliente(cliente.id, data_referencia=hoje)
 
     assert len(dossie["resumo_fabricas"]) == 1
     assert dossie["resumo_fabricas"][0]["status"] == "Inativo na Fábrica"
     assert dossie["resumo_fabricas"][0]["dias_sem_comprar"] == 100
 
     # 2. Teste de Alertas Globais de Alto Volume
-    service_recompra = RecompraService(db_session=db_session)
-    alertas = service_recompra.obter_alertas_globais_alto_volume(ref_date=hoje)
+    service_recompra = ServicoRecompra(db_session=db_session)
+    alertas = service_recompra.obter_alertas_globais_alto_volume(data_referencia_alternativa=hoje)
     assert len(alertas) >= 1
     assert alertas[0]["cliente_id"] == cliente.id
     assert alertas[0]["sku"] == "ARG-10"

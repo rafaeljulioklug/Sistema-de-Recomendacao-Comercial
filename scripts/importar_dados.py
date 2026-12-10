@@ -6,8 +6,8 @@ if str(raiz) not in sys.path:
     sys.path.insert(0, str(raiz))
 
 from sqlalchemy.orm import Session
-from src.backend.app.core.database import engine
-from src.backend.app.services.excel_service import ExcelService
+from src.backend.app.core.database import motor_banco
+from src.backend.app.services.excel_service import ServicoImportacaoPlanilhas
 
 if __name__ == "__main__":
     pasta_raw = Path("data/raw")
@@ -15,8 +15,8 @@ if __name__ == "__main__":
     # Encontra todos os arquivos de cabeçalho
     arquivos_pedidos = sorted(pasta_raw.glob("Pedidos *.xls*"))
 
-    with Session(engine) as session:
-        service = ExcelService(db_session=session)
+    with Session(motor_banco) as session:
+        service = ServicoImportacaoPlanilhas(db_session=session)
 
         for path_cab in arquivos_pedidos:
             # Extrai o sufixo (ex: "Jan 26")

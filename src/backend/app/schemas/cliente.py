@@ -6,26 +6,26 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SanitizedBaseModel(BaseModel):
-    """Modelo base com remoção de espaços e escape contra XSS/Injeção."""
+    """Remove espaços nas extremidades dos campos de texto."""
+
     model_config = ConfigDict(str_strip_whitespace=True, from_attributes=True)
 
     @field_validator("*", mode="before")
     @classmethod
-    def sanitizar_strings(cls, value: object) -> object:
-        if isinstance(value, str):
-            return value.strip()
-        return value
+    def sanitizar_strings(cls, valor: object) -> object:
+        if isinstance(valor, str):
+            return valor.strip()
+        return valor
 
 
 class ClienteBuscaParams(SanitizedBaseModel):
-    """Validador estrito para parâmetros de pesquisa."""
     termo: str = Field(..., min_length=1, max_length=100)
     limite: int = Field(default=15, ge=1, le=100)
 
     @field_validator("termo")
     @classmethod
     def validar_termo(cls, v: str) -> str:
-        # Bloqueia caracteres de controle suspeitos
+
         if not re.match(r"^[\w\s\.\-\/\,]+$", v, re.UNICODE):
             raise ValueError("O termo de busca contém caracteres inválidos.")
         return v
@@ -137,7 +137,9 @@ class ClienteDetalhesOut(BaseModel):
     resumo_fabricas: List[FabricaResumoOut] = []
     sugestoes_reposicao: List[ReposicaoOut] = []
     produtos_em_abandono: List[AbandonoOut] = []
-    produtos_sem_confirmacao: List[ProdutoSemConfirmacaoOut] = Field(default_factory=list)
+    produtos_sem_confirmacao: List[ProdutoSemConfirmacaoOut] = Field(
+        default_factory=list
+    )
     performance_yoy: Optional[YoYOut] = None
     sugestoes_expansao_mix: List[RecomendacaoProdutoOut] = []
     produtos_comprados: List[dict] = Field(default_factory=list)

@@ -6,16 +6,15 @@ from sqlalchemy.orm import Session
 from src.backend.app.core.database import get_db
 from src.backend.app.core.security import decodificar_token_acesso
 from src.backend.app.models.usuario import Usuario
-from src.backend.app.services.auth_service import AuthService
+from src.backend.app.services.auth_service import ServicoAutenticacao
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+esquema_oauth2 = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
 
 def get_usuario_atual(
-    token: str = Depends(oauth2_scheme),
+    token: str = Depends(esquema_oauth2),
     db: Session = Depends(get_db),
 ) -> Usuario:
-    """Extrai e valida o usuário a partir do token JWT Bearer."""
     credenciais_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Credenciais inválidas ou token expirado.",
@@ -30,8 +29,8 @@ def get_usuario_atual(
     if not email:
         raise credenciais_exception
 
-    auth_service = AuthService(db_session=db)
-    usuario = auth_service.buscar_por_email(email)
+    servico_autenticacao = ServicoAutenticacao(db_session=db)
+    usuario = servico_autenticacao.buscar_por_email(email)
 
     if not usuario:
         raise credenciais_exception
@@ -51,10 +50,9 @@ def get_usuario_atual(
     return usuario
 
 
-def get_usuario_admin(
+def obter_usuario_administrador(
     usuario_atual: Usuario = Depends(get_usuario_atual),
 ) -> Usuario:
-    """Exige privilégios de gestor/administrador para a rota."""
     if usuario_atual.perfil not in ["admin", "gestor"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

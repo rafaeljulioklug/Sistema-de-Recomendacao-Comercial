@@ -3,32 +3,36 @@ from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from src.backend.app.core.config import settings
+from src.backend.app.core.config import configuracoes
 from src.backend.app.core.database import get_db
 from src.backend.app.core.security import (
     gerar_token_aprovacao,
     validar_token_aprovacao,
 )
-from src.backend.app.schemas.auth import AcessoUsuarioRequest, LoginRequest, RegistroUsuarioRequest, TokenResponse
-from src.backend.app.services.auth_service import AuthService
-from src.backend.app.services.email_service import EmailService
-from src.backend.app.api.deps import get_usuario_admin, get_usuario_atual
+from src.backend.app.schemas.auth import (
+    AcessoUsuarioRequest,
+    LoginRequest,
+    RegistroUsuarioRequest,
+    TokenResponse,
+)
+from src.backend.app.services.auth_service import ServicoAutenticacao
+from src.backend.app.services.email_service import ServicoEmail
+from src.backend.app.api.deps import obter_usuario_administrador, get_usuario_atual
 from src.backend.app.models import Usuario, Vendedor
 import logging
 
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
-email_service = EmailService()
+servico_email = ServicoEmail()
 
 
 @router.post("/login", response_model=TokenResponse)
 def login(
-    form_data: OAuth2PasswordRequestForm = Depends(),
+    formulario: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
-    """Autenticação compatível com OAuth2 Password Flow (Swagger e React)."""
-    service = AuthService(db_session=db)
-    usuario = service.autenticar(
-        email=form_data.username, senha_plana=form_data.password
+    servico = ServicoAutenticacao(db_session=db)
+    usuario = servico.autenticar(
+        email=formulario.username, senha_plana=formulario.password
     )
 
     if not usuario:
@@ -38,7 +42,7 @@ def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    return service.gerar_sessao(usuario)
+    return servico.gerar_sessao(usuario)
 
 
 @router.post("/registrar", status_code=status.HTTP_201_CREATED)
@@ -46,11 +50,10 @@ async def registrar_usuario(
     dados: RegistroUsuarioRequest,
     db: Session = Depends(get_db),
 ):
-    """Cadastra usuário bloqueado e dispara e-mail com link de autorização para o gestor."""
-    service = AuthService(db_session=db)
+    servico = ServicoAutenticacao(db_session=db)
 
     try:
-        novo_usuario = service.criar_usuario(
+        novo_usuario = servico.criar_usuario(
             nome=dados.nome,
             email=dados.email,
             senha_plana=dados.senha,
@@ -61,41 +64,68 @@ async def registrar_usuario(
 
     token = gerar_token_aprovacao(novo_usuario.id)
 
-    email_destino = getattr(settings, "ADMIN_EMAIL", "diretor@empresa.com")
+    email_destino = getattr(configuracoes, "ADMIN_EMAIL", "diretor@empresa.com")
     try:
-        await email_service.enviar_solicitacao_aprovacao(
-            email_admin=email_destino, nome_solicitante=novo_usuario.nome,
-            email_solicitante=novo_usuario.email, token_aprovacao=token,
+        await servico_email.enviar_solicitacao_aprovacao(
+            email_admin=email_destino,
+            nome_solicitante=novo_usuario.nome,
+            email_solicitante=novo_usuario.email,
+            token_aprovacao=token,
         )
     except Exception:
-        logging.getLogger(__name__).warning("Cadastro pendente: entrega de e-mail indisponível.")
+        logging.getLogger(__name__).warning(
+            "Cadastro pendente: entrega de e-mail indisponível."
+        )
 
-    return {
-        "mensagem": "Cadastro realizado. Aguarde a aprovação do administrador."
-    }
+    return {"mensagem": "Cadastro realizado. Aguarde a aprovação do administrador."}
 
 
 @router.get("/me")
 def perfil_atual(usuario: Usuario = Depends(get_usuario_atual)):
-    return {"nome": usuario.nome, "email": usuario.email, "perfil": usuario.perfil, "vendedor_id": usuario.vendedor_id}
+    return {
+        "nome": usuario.nome,
+        "email": usuario.email,
+        "perfil": usuario.perfil,
+        "vendedor_id": usuario.vendedor_id,
+    }
 
 
 @router.get("/usuarios")
-def listar_cadastros(db: Session = Depends(get_db), _: Usuario = Depends(get_usuario_admin)):
-    return [{"id": u.id, "nome": u.nome, "email": u.email, "aprovado": u.aprovado,
-             "ativo": u.ativo, "perfil": u.perfil, "vendedor_id": u.vendedor_id} for u in db.query(Usuario).order_by(Usuario.id).all()]
+def listar_cadastros(
+    db: Session = Depends(get_db), _: Usuario = Depends(obter_usuario_administrador)
+):
+    return [
+        {
+            "id": u.id,
+            "nome": u.nome,
+            "email": u.email,
+            "aprovado": u.aprovado,
+            "ativo": u.ativo,
+            "perfil": u.perfil,
+            "vendedor_id": u.vendedor_id,
+        }
+        for u in db.query(Usuario).order_by(Usuario.id).all()
+    ]
 
 
 @router.post("/usuarios/{usuario_id}/aprovar")
-def aprovar_cadastro(usuario_id: int, db: Session = Depends(get_db), _: Usuario = Depends(get_usuario_admin)):
-    if not AuthService(db).aprovar_usuario(usuario_id):
+def aprovar_cadastro(
+    usuario_id: int,
+    db: Session = Depends(get_db),
+    _: Usuario = Depends(obter_usuario_administrador),
+):
+    if not ServicoAutenticacao(db).aprovar_usuario(usuario_id):
         raise HTTPException(404, "Usuário não encontrado.")
     return {"mensagem": "Usuário aprovado."}
 
 
 @router.put("/usuarios/{usuario_id}/acesso")
-def definir_acesso(usuario_id: int, dados: AcessoUsuarioRequest, db: Session = Depends(get_db),
-                   admin: Usuario = Depends(get_usuario_admin)):
+def definir_acesso(
+    usuario_id: int,
+    dados: AcessoUsuarioRequest,
+    db: Session = Depends(get_db),
+    admin: Usuario = Depends(obter_usuario_administrador),
+):
     usuario = db.get(Usuario, usuario_id)
     if not usuario:
         raise HTTPException(404, "Usuário não encontrado.")
@@ -109,7 +139,11 @@ def definir_acesso(usuario_id: int, dados: AcessoUsuarioRequest, db: Session = D
     usuario.perfil = dados.perfil
     usuario.vendedor_id = dados.vendedor_id if dados.perfil == "vendedor" else None
     db.commit()
-    return {"id": usuario.id, "perfil": usuario.perfil, "vendedor_id": usuario.vendedor_id}
+    return {
+        "id": usuario.id,
+        "perfil": usuario.perfil,
+        "vendedor_id": usuario.vendedor_id,
+    }
 
 
 @router.get("/aprovar", response_class=HTMLResponse)
@@ -117,14 +151,13 @@ def aprovar_usuario_via_link(
     token: str = Query(..., description="Token de aprovação recebido por e-mail"),
     db: Session = Depends(get_db),
 ):
-    """Ativa o usuário quando o gestor clica no link do e-mail."""
     try:
         usuario_id = validar_token_aprovacao(token, max_horas=48)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    service = AuthService(db_session=db)
-    sucesso = service.aprovar_usuario(usuario_id)
+    servico = ServicoAutenticacao(db_session=db)
+    sucesso = servico.aprovar_usuario(usuario_id)
 
     if not sucesso:
         raise HTTPException(

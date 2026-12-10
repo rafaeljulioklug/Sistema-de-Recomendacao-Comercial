@@ -2,11 +2,11 @@ from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ENV_FILE_PATH = Path(__file__).resolve().parents[4] / ".env"
+CAMINHO_ARQUIVO_AMBIENTE = Path(__file__).resolve().parents[4] / ".env"
 
 
-class Settings(BaseSettings):
-    # App
+class Configuracoes(BaseSettings):
+
     DEBUG: bool = False
     API_VERSION: str = "v1"
     BACKEND_URL: str = "http://localhost:8000"
@@ -18,7 +18,6 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
 
-    # Banco de Dados
     DATABASE_URL: str = ""
     DATABASE_POOL_SIZE: int = 2
     DATABASE_MAX_OVERFLOW: int = 1
@@ -28,7 +27,6 @@ class Settings(BaseSettings):
     DB_USER: str = "postgres"
     DB_PASSWORD: str = "postgres"
 
-    # Segurança
     SECRET_KEY: str
     JWT_SECRET_KEY: str = ""
     CHAVE_SERIALIZER: str = ""
@@ -42,7 +40,6 @@ class Settings(BaseSettings):
     ADMIN_NAME: str = "Administrador"
     MAIL_ENABLED: bool = False
 
-    # SMTP FastMail
     MAIL_USERNAME: str = ""
     MAIL_PASSWORD: str = ""
     MAIL_FROM: str = ""
@@ -51,12 +48,11 @@ class Settings(BaseSettings):
     MAIL_STARTTLS: bool = True
     MAIL_SSL_TLS: bool = False
 
-    # Configuração Pydantic V2
     model_config = SettingsConfigDict(
-        env_file=ENV_FILE_PATH,
+        env_file=CAMINHO_ARQUIVO_AMBIENTE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
 
-settings = Settings()
+configuracoes = Configuracoes()

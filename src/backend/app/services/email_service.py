@@ -2,26 +2,26 @@ from fastapi_mail import ConnectionConfig, FastMail, MessageSchema, MessageType
 from pydantic import EmailStr
 from html import escape
 
-from src.backend.app.core.config import settings
+from src.backend.app.core.config import configuracoes
 
 
-class EmailService:
+class ServicoEmail:
 
     def __init__(self):
-        self.mail = None
-        if not settings.MAIL_ENABLED:
+        self.cliente_email = None
+        if not configuracoes.MAIL_ENABLED:
             return
-        self.conf = ConnectionConfig(
-            MAIL_USERNAME=settings.MAIL_USERNAME,
-            MAIL_PASSWORD=settings.MAIL_PASSWORD,
-            MAIL_FROM=settings.MAIL_FROM,
-            MAIL_PORT=settings.MAIL_PORT,
-            MAIL_SERVER=settings.MAIL_SERVER,
-            MAIL_STARTTLS=settings.MAIL_STARTTLS,
-            MAIL_SSL_TLS=settings.MAIL_SSL_TLS,
+        self.configuracao_email = ConnectionConfig(
+            MAIL_USERNAME=configuracoes.MAIL_USERNAME,
+            MAIL_PASSWORD=configuracoes.MAIL_PASSWORD,
+            MAIL_FROM=configuracoes.MAIL_FROM,
+            MAIL_PORT=configuracoes.MAIL_PORT,
+            MAIL_SERVER=configuracoes.MAIL_SERVER,
+            MAIL_STARTTLS=configuracoes.MAIL_STARTTLS,
+            MAIL_SSL_TLS=configuracoes.MAIL_SSL_TLS,
             USE_CREDENTIALS=True,
         )
-        self.mail = FastMail(self.conf)
+        self.cliente_email = FastMail(self.configuracao_email)
 
     async def enviar_solicitacao_aprovacao(
         self,
@@ -31,12 +31,13 @@ class EmailService:
         token_aprovacao: str,
         base_url: str = None,
     ):
-        """Dispara e-mail com link assinado para aprovação de novo cadastro."""
-        if self.mail is None:
+        if self.cliente_email is None:
             return False
         nome_solicitante = escape(nome_solicitante)
         email_solicitante = escape(email_solicitante)
-        origem = base_url or getattr(settings, "BACKEND_URL", "http://localhost:8000")
+        origem = base_url or getattr(
+            configuracoes, "BACKEND_URL", "http://localhost:8000"
+        )
         link_aprovacao = f"{origem}/api/v1/auth/aprovar?token={token_aprovacao}"
 
         corpo_html = f"""
@@ -71,5 +72,5 @@ class EmailService:
             subtype=MessageType.html,
         )
 
-        await self.mail.send_message(mensagem)
+        await self.cliente_email.send_message(mensagem)
         return True

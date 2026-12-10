@@ -3,16 +3,16 @@ import io
 import pandas as pd
 import pytest
 from src.backend.app.models import Cliente, Fabrica, ItemVenda, Produto, Venda
-from src.backend.app.services.excel_service import ExcelService
+from src.backend.app.services.excel_service import ServicoImportacaoPlanilhas
 from src.backend.app.services.cliente_service import ClienteService
-from src.backend.app.services.comercial_service import ComercialService
-from src.backend.app.services.associacao_service import AssociacaoService
+from src.backend.app.services.comercial_service import ServicoComercial
+from src.backend.app.services.associacao_service import ServicoAssociacaoProdutos
 
 
 @pytest.fixture(autouse=True)
 def ibge_sem_rede(monkeypatch):
-    from src.backend.app.services.ibge_service import IBGEService
-    monkeypatch.setattr(IBGEService, "obter_regiao_imediata", lambda cidade, uf: "Blumenau" if uf == "SC" else None)
+    from src.backend.app.services.ibge_service import ServicoRegioesIBGE
+    monkeypatch.setattr(ServicoRegioesIBGE, "obter_regiao_imediata", lambda cidade, uf: "Blumenau" if uf == "SC" else None)
 
 
 def cabecalhos():
@@ -51,12 +51,12 @@ def test_api_sincroniza_mes_corrente(client, token_admin, db_session, monkeypatc
 def test_sincronizacao_rejeita_mes_futuro(monkeypatch):
     monkeypatch.setattr("src.backend.app.services.excel_service.hoje_comercial", lambda: date(2026, 12, 31))
     with pytest.raises(ValueError, match="mês futuro"):
-        ExcelService._periodo_sincronizacao("sincronizar_mes", "2027-01")
+        ServicoImportacaoPlanilhas._periodo_sincronizacao("sincronizar_mes", "2027-01")
 
 
 def test_pedido_direto_fabrica_conta_em_indicadores_e_dossie(db_session):
-    ExcelService(db_session)._validar_e_salvar(cabecalhos(), itens())
-    painel = ComercialService(db_session).painel("2026-08")["indicadores"]
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cabecalhos(), itens())
+    painel = ServicoComercial(db_session).painel("2026-08")["indicadores"]
     assert painel["venda_total"] == 300
     assert painel["pedidos_emitidos"] == 2
     assert painel["ticket_medio"] == 150
@@ -64,15 +64,15 @@ def test_pedido_direto_fabrica_conta_em_indicadores_e_dossie(db_session):
     assert db_session.query(Fabrica).count() == 2
     cliente = db_session.query(Cliente).one()
     assert (cliente.cidade, cliente.estado) == ("Indaial", "SC")
-    ficha = ClienteService(db_session).obter_dossie_cliente(cliente.id, ref_date=date(2026, 9, 29))
+    ficha = ClienteService(db_session).obter_dossie_cliente(cliente.id, data_referencia=date(2026, 9, 29))
     assert ficha["valor_comprado"] == 300
     assert ficha["pedidos_emitidos"] == 2
     assert len(ficha["resumo_fabricas"]) == 2
-    assert len(ComercialService(db_session).painel("2026-08")["produtos"]) == 1
+    assert len(ServicoComercial(db_session).painel("2026-08")["produtos"]) == 1
 
 
 def test_reimportacao_e_idempotente_e_sem_itens_nao_apaga(db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     service._validar_e_salvar(cabecalhos(), itens())
     service._validar_e_salvar(cabecalhos(), itens())
     assert db_session.query(Venda).count() == 2
@@ -85,7 +85,7 @@ def test_numero_pedido_e_sku_podem_repetir_em_fabricas_distintas(db_session):
     cab = cabecalhos()
     cab["pedido"] = "1"
     prod = pd.concat([itens().assign(fabrica="Fábrica A"), itens().assign(fabrica="Fábrica B")])
-    ExcelService(db_session)._validar_e_salvar(cab, prod)
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, prod)
     assert db_session.query(Venda).count() == 2
     assert db_session.query(Produto).count() == 2
     assert db_session.query(ItemVenda).count() == 2
@@ -95,7 +95,7 @@ def test_ambiguidade_de_fabrica_rejeita_sem_gravar(db_session):
     cab = cabecalhos()
     cab["pedido"] = "1"
     with pytest.raises(ValueError, match="número repetido"):
-        ExcelService(db_session)._validar_e_salvar(cab, itens())
+        ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, itens())
     assert db_session.query(Venda).count() == 0
 
 
@@ -103,7 +103,7 @@ def test_data_invalida_nao_vira_compra_recente(db_session):
     cab = cabecalhos()
     cab.loc[1, "data"] = "data inválida"
     with pytest.raises(ValueError, match="data inválida"):
-        ExcelService(db_session)._validar_e_salvar(cab, itens())
+        ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, itens())
     assert db_session.query(Venda).count() == 0
 
 
@@ -111,7 +111,7 @@ def test_data_futura_bloqueia_conferencia_e_gravacao_de_toda_carga(db_session,mo
     monkeypatch.setattr('src.backend.app.services.excel_service.hoje_comercial',lambda:date(2026,8,15))
     cab=cabecalhos()
     cab.loc[1,'data']='16/08/2026'
-    service=ExcelService(db_session)
+    service=ServicoImportacaoPlanilhas(db_session)
     for acao in (service.conferir,service._validar_e_salvar):
         with pytest.raises(ValueError,match='Pedido 2.*posterior a hoje'):
             acao(cab,itens())
@@ -123,7 +123,7 @@ def test_data_futura_bloqueia_conferencia_e_gravacao_de_toda_carga(db_session,mo
 
 def test_itens_orfaos_sao_contabilizados_em_aviso(db_session):
     prod = pd.concat([itens(), itens().assign(pedido="999")])
-    result = ExcelService(db_session)._validar_e_salvar(cabecalhos(), prod)
+    result = ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cabecalhos(), prod)
     assert result["itens_ignorados"] == 1
     assert result["itens"] == 1
     assert any("sem cabeçalho" in aviso for aviso in result["avisos"])
@@ -138,7 +138,7 @@ def test_busca_nome_cobre_cliente_apos_primeiros_300(db_session):
 
 
 def test_dossie_agrupa_rede_incluindo_pedidos_sem_itens(db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     cab = cabecalhos()
     cab.loc[1, "cnpj_cpf"] = "22222222000122"
     cab.loc[1, "cliente"] = "Filial Beta"
@@ -201,26 +201,26 @@ def test_conferencia_nao_grava_e_nao_aceita_arquivos_alterados(client, token_adm
 
 def test_somente_tipo_venda_e_aceito(db_session):
     with pytest.raises(ValueError, match="somente pedidos"):
-        ExcelService(db_session)._validar_e_salvar(cabecalhos().assign(tipo_pedido="Bonificação"), itens())
+        ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cabecalhos().assign(tipo_pedido="Bonificação"), itens())
     assert db_session.query(Venda).count() == 0
-    ExcelService(db_session)._validar_e_salvar(cabecalhos().assign(tipo_pedido="Venda"), itens())
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cabecalhos().assign(tipo_pedido="Venda"), itens())
 
 
 def test_abertura_fabrica_diferente_de_cliente_novo(db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     cab = cabecalhos()
     cab.loc[0, "data"] = "01/07/2026"
     cab.loc[1, "vendedor"] = "Bruno"
     recompra = cab.iloc[[1]].assign(pedido="3", data="20/08/2026")
     service._validar_e_salvar(pd.concat([cab, recompra], ignore_index=True), itens())
-    painel = ComercialService(db_session).painel("2026-08")
+    painel = ServicoComercial(db_session).painel("2026-08")
     assert painel["indicadores"]["clientes_novos"] == 0
     assert painel["indicadores"]["aberturas_cliente_fabrica"] == 1
     assert painel["aberturas"][0]["novo_no_escritorio"] is False
     assert painel["regioes"] == [{"nome": "Blumenau", "uf": "SC", "valor": 400}]
     from src.backend.app.models import Vendedor
     ana = db_session.query(Vendedor).filter_by(nome="Ana").one()
-    assert ComercialService(db_session).painel("2026-08", ana.id)["indicadores"]["aberturas_cliente_fabrica"] == 0
+    assert ServicoComercial(db_session).painel("2026-08", ana.id)["indicadores"]["aberturas_cliente_fabrica"] == 0
 
 
 def test_rotas_operacionais_exigem_login(client):
@@ -234,22 +234,22 @@ def test_mes_e_vendedor_nao_incluem_vendas_de_outro_periodo(db_session):
     outro["pedido"] = "3"
     outro["data"] = "01/09/2026"
     outro["valor_total"] = 500
-    ExcelService(db_session)._validar_e_salvar(pd.concat([cab, outro], ignore_index=True), itens())
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(pd.concat([cab, outro], ignore_index=True), itens())
     from src.backend.app.models import Vendedor
     ana = db_session.query(Vendedor).filter_by(nome="Ana").one()
-    painel = ComercialService(db_session).painel("2026-08", ana.id)
+    painel = ServicoComercial(db_session).painel("2026-08", ana.id)
     assert painel["indicadores"]["venda_total"] == 100
     assert painel["indicadores"]["pedidos_emitidos"] == 1
     assert painel["indicadores"]["clientes_novos"] == 1
     assert painel["faturamento_mensal"][-1]["valor"] == 100
-    assert ComercialService(db_session).painel("2026-09")["indicadores"]["venda_total"] == 500
+    assert ServicoComercial(db_session).painel("2026-09")["indicadores"]["venda_total"] == 500
 
 
 def test_valor_em_branco_rejeita_carga(db_session):
     cab = cabecalhos()
     cab.loc[1, "valor_total"] = None
     with pytest.raises(ValueError, match="obrigatório"):
-        ExcelService(db_session)._validar_e_salvar(cab, itens())
+        ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, itens())
     assert db_session.query(Venda).count() == 0
 
 
@@ -258,10 +258,10 @@ def test_recompra_individual_usa_id_em_vez_de_comparar_texto_criptografado(db_se
     cab["fabrica"] = "Fábrica A"
     cab["rede"] = None
     produtos = pd.concat([itens(), itens().assign(pedido="2")], ignore_index=True)
-    ExcelService(db_session)._validar_e_salvar(cab, produtos)
-    from src.backend.app.services.recompra_service import RecompraService
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, produtos)
+    from src.backend.app.services.recompra_service import ServicoRecompra
     cid = db_session.query(Cliente).one().id
-    oportunidades = RecompraService(db_session).analisar_oportunidades_cliente(cid, ref_date=date(2026, 9, 29))
+    oportunidades = ServicoRecompra(db_session).analisar_oportunidades_cliente(cid, data_referencia_alternativa=date(2026, 9, 29))
     assert len(oportunidades) == 1
     assert oportunidades[0]["periodicidade_media_dias"] == 14
 
@@ -274,9 +274,9 @@ def test_pedido_de_um_unico_produto_entra_no_denominador_de_associacao(db_sessio
         itens().assign(pedido="3"),
         itens().assign(pedido="4", sku="SKU-3"), itens().assign(pedido="5", sku="SKU-3"),
     ], ignore_index=True)
-    ExcelService(db_session)._validar_e_salvar(cab, produtos)
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, produtos)
     alvo = db_session.query(Produto).filter_by(sku="SKU-1").one()
-    regras = AssociacaoService(db_session).recomendar_cross_selling([alvo.id])
+    regras = ServicoAssociacaoProdutos(db_session).recomendar_compras_conjuntas([alvo.id])
     assert len(regras) == 1
     assert regras[0]["sku"] == "SKU-2"
     assert regras[0]["confianca_pct"] == 66.7
@@ -290,7 +290,7 @@ def test_colunas_do_relatorio_erp_sao_reconhecidas(db_session, tmp_path):
         "Total em produtos": "R$ 100,00", "Rede de clientes": "Rede Alfa", "Vendedor(a)": "Ana",
         "Tipo do pedido": "Venda",
     }]).to_excel(arquivo, index=False)
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     cab = service._limpar_excel_cabecalho(arquivo)
     assert cab.loc[0, "valor_total"] == 100
     assert cab.loc[0, "rede"] == "Rede Alfa"
@@ -310,7 +310,7 @@ def test_layout_erp_com_cabecalho_na_linha_11(db_session, tmp_path):
         pd.DataFrame([['Relatório de vendas'], ['Filtros'], ['Tipo de pedido: Venda'],
                       ['Situação dos pedidos: Pedidos concluídos']]).to_excel(writer, index=False, header=False)
         dados.to_excel(writer, index=False, startrow=10)
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     cab = service._limpar_excel_cabecalho(arquivo)
     previa = service.conferir(cab, itens().iloc[:0])
     assert cab.loc[0, "cnpj_cpf"] == "12345678000195"
@@ -328,14 +328,14 @@ def test_totalizador_do_relatorio_produtos_nao_vira_item(db_session, tmp_path):
         ["01/08/2026", "1", "Cliente Alfa", "Ana", "10", "10", "100"],
         [None, "1", None, None, None, "10", "100"],
     ]).to_excel(arquivo, header=False, index=False)
-    prod = ExcelService(db_session)._limpar_excel_produtos(arquivo)
+    prod = ServicoImportacaoPlanilhas(db_session)._limpar_excel_produtos(arquivo)
     assert len(prod) == 1
     assert prod.iloc[0]["sku"] == "1024"
     assert prod.iloc[0]["quantidade"] == 10
 
 
 def test_reimportacao_reduz_quantidade_preco_e_total_sem_somar_ou_duplicar(db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     service._validar_e_salvar(cabecalhos(), itens())
     vid = db_session.query(Venda).filter_by(numero_pedido="1").one().id
     novo = cabecalhos().iloc[[0]].assign(valor_total=21)
@@ -350,7 +350,7 @@ def test_reimportacao_reduz_quantidade_preco_e_total_sem_somar_ou_duplicar(db_se
 
 
 def test_sincronizacao_exclui_ausentes_remove_itens_e_preserva_outros_meses(db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     cab = pd.concat([cabecalhos(), cabecalhos().iloc[[0]].assign(pedido="julho", data="31/07/2026"),
                      cabecalhos().iloc[[0]].assign(pedido="setembro", data="01/09/2026")], ignore_index=True)
     produtos = pd.concat([itens(), itens().assign(sku="SKU-2"), itens().assign(pedido="2"),
@@ -365,25 +365,25 @@ def test_sincronizacao_exclui_ausentes_remove_itens_e_preserva_outros_meses(db_s
     service._validar_e_salvar(novos, itens().assign(quantidade=2), **opcoes)
     assert {v.numero_pedido for v in db_session.query(Venda)} == {"1", "julho", "setembro"}
     assert db_session.query(ItemVenda).count() == 3
-    assert ComercialService(db_session).painel("2026-08")["indicadores"]["venda_total"] == 20
-    assert ComercialService(db_session).painel("2026-07")["indicadores"]["venda_total"] == 100
+    assert ServicoComercial(db_session).painel("2026-08")["indicadores"]["venda_total"] == 20
+    assert ServicoComercial(db_session).painel("2026-07")["indicadores"]["venda_total"] == 100
     previa_repetida = service.conferir(novos, itens().assign(quantidade=2), **opcoes)
     assert (previa_repetida["excluidos"], previa_repetida["itens_removidos"], previa_repetida["quantidades_reduzidas"]) == (0, 0, 0)
 
 
 def test_sincronizacao_limpa_itens_quando_todos_foram_removidos(db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     service._validar_e_salvar(cabecalhos(), itens())
     service._validar_e_salvar(cabecalhos(), itens().iloc[:0], modo="sincronizar_mes", mes="2026-08")
     assert db_session.query(Venda).count() == 2
     assert db_session.query(ItemVenda).count() == 0
-    assert ComercialService(db_session).painel("2026-08")["indicadores"]["pedidos_sem_itens"] == 2
+    assert ServicoComercial(db_session).painel("2026-08")["indicadores"]["pedidos_sem_itens"] == 2
 
 
 @pytest.mark.parametrize("modo,mes", [("sincronizar_mes", None), ("sincronizar_mes", "2026-13"),
                                      ("sincronizar_mes", "9999-01"), ("atualizar", "2026-08"), ("invalido", None)])
 def test_sincronizacao_exige_escopo_valido_sem_gravar(db_session, modo, mes):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     service._validar_e_salvar(cabecalhos(), itens())
     with pytest.raises(ValueError):
         service._validar_e_salvar(cabecalhos(), itens(), modo=modo, mes=mes)
@@ -392,7 +392,7 @@ def test_sincronizacao_exige_escopo_valido_sem_gravar(db_session, modo, mes):
 
 
 def test_sincronizacao_rejeita_datas_de_outro_mes_e_itens_orfaos(db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     service._validar_e_salvar(cabecalhos(), itens())
     with pytest.raises(ValueError, match="fora do mês"):
         service._validar_e_salvar(cabecalhos(), itens(), modo="sincronizar_mes", mes="2026-07")
@@ -404,7 +404,7 @@ def test_sincronizacao_rejeita_datas_de_outro_mes_e_itens_orfaos(db_session):
 def test_api_sincronizacao_confirma_exclusoes_registra_historico_e_auditoria(client, token_admin, db_session):
     from src.backend.app.models import Importacao
     import json
-    ExcelService(db_session)._validar_e_salvar(cabecalhos(), pd.concat([itens(), itens().assign(pedido="2")]))
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cabecalhos(), pd.concat([itens(), itens().assign(pedido="2")]))
     headers = {"Authorization": f"Bearer {token_admin}"}
     arquivos = {"arquivo_cabecalho": ("mes.xlsx", xlsx(cabecalhos().iloc[[0]].assign(valor_total=20))),
                 "arquivo_itens": ("itens.xlsx", xlsx(itens().assign(quantidade=2)))}
@@ -432,7 +432,7 @@ def test_api_sincronizacao_confirma_exclusoes_registra_historico_e_auditoria(cli
 
 @pytest.mark.parametrize("alteracao", ["valor", "item", "novo"])
 def test_sincronizacao_invalida_conferencia_se_pedidos_a_excluir_mudaram(client, token_admin, db_session, alteracao):
-    ExcelService(db_session)._validar_e_salvar(cabecalhos(), itens().assign(pedido="2"))
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cabecalhos(), itens().assign(pedido="2"))
     headers = {"Authorization": f"Bearer {token_admin}"}
     arquivos = {"arquivo_cabecalho": ("mes.xlsx", xlsx(cabecalhos().iloc[[0]])),
                 "arquivo_itens": ("itens.xlsx", xlsx(itens()))}
@@ -456,7 +456,7 @@ def test_sincronizacao_invalida_conferencia_se_pedidos_a_excluir_mudaram(client,
 
 
 def test_sincronizacao_permite_mes_vazio_com_cabecalho_e_preserva_demais_periodos(client, token_admin, db_session):
-    service = ExcelService(db_session)
+    service = ServicoImportacaoPlanilhas(db_session)
     service._validar_e_salvar(pd.concat([cabecalhos(), cabecalhos().iloc[[0]].assign(pedido="outro", data="01/09/2026")]), itens())
     headers = {"Authorization": f"Bearer {token_admin}"}
     arquivos = {"arquivo_cabecalho": ("vazio.xlsx", xlsx(cabecalhos().iloc[:0])),
@@ -474,7 +474,7 @@ def test_sincronizacao_permite_mes_vazio_com_cabecalho_e_preserva_demais_periodo
 
 def test_falha_ao_registrar_carga_desfaz_exclusoes_e_atualizacoes(client, token_admin, db_session, monkeypatch):
     from src.backend.app.models import Importacao
-    ExcelService(db_session)._validar_e_salvar(cabecalhos(), itens())
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cabecalhos(), itens())
     headers = {"Authorization": f"Bearer {token_admin}"}
     arquivos = {"arquivo_cabecalho": ("mes.xlsx", xlsx(cabecalhos().iloc[[0]].assign(valor_total=20))),
                 "arquivo_itens": ("itens.xlsx", xlsx(itens().assign(quantidade=2)))}

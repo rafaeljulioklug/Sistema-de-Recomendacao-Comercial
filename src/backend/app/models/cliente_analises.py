@@ -1,6 +1,7 @@
 from sqlalchemy import Column, Integer, String, Float, Date, ForeignKey, Text
 from src.backend.app.core.database import Base
 
+
 class ResumoVendasGeral(Base):
     __tablename__ = "resumo_vendas_geral"
     id = Column(Integer, primary_key=True)
@@ -12,7 +13,8 @@ class ResumoVendasGeral(Base):
     quantidade_pedidos = Column(Integer, default=0)
     ticket_medio = Column(Float, default=0.0)
 
-class ClienteAnalytics(Base):
+
+class IndicadoresCliente(Base):
     __tablename__ = "cliente_analytics"
     id = Column(Integer, primary_key=True)
     cliente_id = Column(Integer, ForeignKey("clientes.id"), unique=True)
@@ -26,7 +28,8 @@ class ClienteAnalytics(Base):
     produtos_risco_inatividade_json = Column(Text, nullable=True)
     produtos_sem_segunda_compra_json = Column(Text, nullable=True)
 
-class FabricaAnalytics(Base):
+
+class IndicadoresFabrica(Base):
     __tablename__ = "fabrica_analytics"
     id = Column(Integer, primary_key=True)
     fabrica_id = Column(Integer, ForeignKey("fabricas.id"))
@@ -35,6 +38,7 @@ class FabricaAnalytics(Base):
     volume_vendido = Column(Float, default=0.0)
     tendencia_venda = Column(String(50), nullable=True)
     top_produtos_json = Column(Text, nullable=True)
+
 
 class AlertaComercial(Base):
     __tablename__ = "alerta_comercial"

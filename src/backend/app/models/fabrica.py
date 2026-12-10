@@ -10,8 +10,9 @@ class Fabrica(Base):
     nome_fantasia = Column(String(100), nullable=False, index=True)
     cnpj = Column(String(18), unique=True, index=True)
 
-    # Relações
-    produtos = relationship("Produto", back_populates="fabrica", cascade="all, delete-orphan")
+    produtos = relationship(
+        "Produto", back_populates="fabrica", cascade="all, delete-orphan"
+    )
     vendas = relationship("Venda", back_populates="fabrica")
 
     def __repr__(self):

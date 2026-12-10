@@ -1,6 +1,6 @@
 from logging.config import fileConfig
 from alembic import context
-from src.backend.app.core.database import Base, engine
+from src.backend.app.core.database import Base, motor_banco
 from src.backend.app import models
 
 config = context.config
@@ -10,16 +10,16 @@ target_metadata = Base.metadata
 
 
 def offline():
-    context.configure(url=engine.url.render_as_string(hide_password=False),
+    context.configure(url=motor_banco.url.render_as_string(hide_password=False),
                       target_metadata=target_metadata, literal_binds=True, compare_type=True)
     with context.begin_transaction():
-        context.run_migrations()
+        context.executar_migracoes()
 
 
 def migrar(connection):
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
-        context.run_migrations()
+        context.executar_migracoes()
 
 
 def online():
@@ -27,7 +27,7 @@ def online():
     if connection is not None:
         migrar(connection)
     else:
-        with engine.connect() as connection:
+        with motor_banco.connect() as connection:
             migrar(connection)
 
 

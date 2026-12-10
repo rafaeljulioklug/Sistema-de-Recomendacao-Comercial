@@ -9,7 +9,6 @@ class Vendedor(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     nome = Column(String(100), nullable=False, index=True)
 
-    # Relação com vendas
     vendas = relationship("Venda", backref="vendedor")
 
     def __repr__(self):

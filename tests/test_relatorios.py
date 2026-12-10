@@ -1,10 +1,10 @@
 from datetime import date, timedelta
 import pytest
 from src.backend.app.models import Cliente, Fabrica, Produto, Venda, ItemVenda
-from src.backend.app.services.relatorios_service import RelatoriosService
+from src.backend.app.services.relatorios_service import ServicoRelatorios
 from src.backend.app.services.cliente_service import ClienteService
-from src.backend.app.services.comercial_service import ComercialService
-from src.backend.app.services.colaborativo_service import ColaborativoService
+from src.backend.app.services.comercial_service import ServicoComercial
+from src.backend.app.services.colaborativo_service import ServicoRecomendacaoColaborativa
 from src.backend.app.services.datas import hoje_comercial
 
 
@@ -27,15 +27,15 @@ def compras_rede(db_session):
 
 def test_ultimo_preco_e_data_da_mesma_compra_em_toda_rede(db_session, compras_rede):
     a,b,*_=compras_rede
-    r=RelatoriosService(db_session).produtos_rede('Rede A')
+    r=ServicoRelatorios(db_session).produtos_rede('Rede A')
     assert r['total']==2 and r['clientes']==2 and r['pedidos_sem_itens']==1
     assert {p['fabrica'] for p in r['produtos']}=={'Fábrica A','Fábrica B'}
     atual=next(p for p in r['produtos'] if p['fabrica']=='Fábrica A')
     assert atual['ultimo_preco']==12 and atual['pedido']=='2' and atual['cliente']=='Filial'
     assert atual['ultima_compra']==(hoje_comercial()-timedelta(days=5)).isoformat()
-    filtrado=RelatoriosService(db_session).produtos_rede('Rede A',b.id)
+    filtrado=ServicoRelatorios(db_session).produtos_rede('Rede A',b.id)
     assert filtrado['total']==1 and filtrado['produtos'][0]['ultimo_preco']==7
-    with pytest.raises(ValueError): RelatoriosService(db_session).produtos_rede('Inexistente')
+    with pytest.raises(ValueError): ServicoRelatorios(db_session).produtos_rede('Inexistente')
 
 
 def test_filtro_fabrica_consistente_na_lista_ficha_e_painel(client,token_admin,db_session,compras_rede):
@@ -49,7 +49,7 @@ def test_filtro_fabrica_consistente_na_lista_ficha_e_painel(client,token_admin,d
     assert ficha['valor_comprado']==14 and ficha['pedidos_emitidos']==1
     assert {r['fabrica_id'] for r in ficha['resumo_fabricas']}=={b.id}
     mes=(hoje_comercial()-timedelta(days=80)).strftime('%Y-%m')
-    painel=ComercialService(db_session).painel(mes,fabrica_id=b.id)
+    painel=ServicoComercial(db_session).painel(mes,fabrica_id=b.id)
     assert painel['indicadores']['venda_total']==14
 
 
@@ -88,6 +88,6 @@ def test_consumo_agregado_sem_misturar_clientes_sem_documento(db_session):
         v=Venda(numero_pedido=str(i),cliente_id=c.id,fabrica_id=f.id,data_venda=hoje_comercial(),valor_total=10)
         db_session.add(v); db_session.flush(); db_session.add(ItemVenda(venda_id=v.id,produto_id=p.id,quantidade=2,preco_unitario=5))
     db_session.commit()
-    perfis=ColaborativoService(db_session)._carregar_perfis_consumo()
+    perfis=ServicoRecomendacaoColaborativa(db_session)._carregar_perfis_consumo()
     assert perfis[f'cliente:{c1.id}'][p.id]==4
     assert perfis[f'cliente:{c2.id}'][p.id]==2

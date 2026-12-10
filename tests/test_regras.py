@@ -3,10 +3,10 @@ import pytest
 from src.backend.app.models import Cliente,Fabrica,Produto,Venda,ItemVenda,RegraNegocio,Usuario,Vendedor
 from src.backend.app.core.security import criar_token_acesso,gerar_hash_senha
 from src.backend.app.services.regras_service import MotorRegras
-from src.backend.app.services.analise_service import AnaliseService
+from src.backend.app.services.analise_service import ServicoAnalises
 from src.backend.app.services.cliente_service import ClienteService
-from src.backend.app.services.comercial_service import ComercialService
-from src.backend.app.services.colaborativo_service import ColaborativoService
+from src.backend.app.services.comercial_service import ServicoComercial
+from src.backend.app.services.colaborativo_service import ServicoRecomendacaoColaborativa
 
 REF=date(2026,10,13)
 
@@ -39,14 +39,14 @@ def substituicao(db,h,**kwargs):
 def test_substituicao_unifica_datas_ciclo_e_sucessor_sem_alterar_vendas(db_session,base_regras):
     h=base_regras;fs,cs,ps,_=h
     substituicao(db_session,h)
-    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=REF)
+    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=REF)
     assert len(ficha['produtos_em_abandono'])==1
     assert ficha['produtos_em_abandono'][0]['sku']=='21053'
     assert ficha['produtos_em_abandono'][0]['total_vezes_comprado']==3
-    pos=AnaliseService(db_session,date(2026,9,29),REF).produtos_posicao(REF)
+    pos=ServicoAnalises(db_session,date(2026,9,29),REF).produtos_posicao(REF)
     assert pos[(cs[0].id,ps[1].id)]['datas']==3 and (cs[0].id,ps[0].id) not in pos
     assert db_session.query(ItemVenda).filter(ItemVenda.produto_id==ps[0].id).count()==3
-    produtos=ColaborativoService(db_session).recomendar_produtos_cliente(cs[0].id)
+    produtos=ServicoRecomendacaoColaborativa(db_session).recomendar_produtos_cliente(cs[0].id)
     assert {r['sku'] for r in produtos}=={'21099'}
 
 
@@ -54,24 +54,24 @@ def test_compra_sucessor_interrompe_falso_abandono_e_alerta_do_codigo_antigo(db_
     fs,cs,ps,comprar=base_regras
     substituicao(db_session,base_regras)
     comprar(1,1,'2026-10-12');db_session.commit()
-    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=REF)
+    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=REF)
     assert ficha['produtos_em_abandono']==[]
-    alertas=ComercialService(db_session).alertas()
+    alertas=ServicoComercial(db_session).alertas()
     assert not [a for a in alertas if a['cliente_id']==cs[0].id and a['tipo']=='PRODUTO_EM_RISCO']
 
 
 def test_restricao_uf_nao_gera_inatividade_nem_sugestao_mantem_financeiro(db_session,base_regras):
     fs,cs,ps,_=base_regras
     db_session.add(RegraNegocio(tipo='RESTRICAO',fabrica_id=fs[0].id,uf='PR',inicio=date(2026,1,1)));db_session.commit()
-    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=REF)
+    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=REF)
     assert ficha['valor_comprado']==30 and ficha['resumo_fabricas']==[]
     assert ficha['sugestoes_expansao_mix']==[] and ficha['produtos_em_abandono']==[]
-    assert not [a for a in ComercialService(db_session).alertas() if a['cliente_id']==cs[0].id]
-    assert [a for a in ComercialService(db_session).alertas() if a['cliente_id']==cs[2].id]
-    mapa=AnaliseService(db_session,date(2026,9,29),REF).relatorio('mapa')['linhas']
+    assert not [a for a in ServicoComercial(db_session).alertas() if a['cliente_id']==cs[0].id]
+    assert [a for a in ServicoComercial(db_session).alertas() if a['cliente_id']==cs[2].id]
+    mapa=ServicoAnalises(db_session,date(2026,9,29),REF).relatorio('mapa')['linhas']
     assert {r['cliente'] for r in mapa}=={'Rede SC'}
-    assert ComercialService(db_session).painel('2026-01')['indicadores']['venda_total']==60
-    regioes=AnaliseService(db_session,date(2026,1,1),date(2026,1,31)).relatorio('regioes')['linhas']
+    assert ServicoComercial(db_session).painel('2026-01')['indicadores']['venda_total']==60
+    regioes=ServicoAnalises(db_session,date(2026,1,1),date(2026,1,31)).relatorio('regioes')['linhas']
     assert sum(r['atual'] for r in regioes)==60
 
 
@@ -139,7 +139,7 @@ def test_excecao_usa_ultimo_vendedor_global_e_cliente_libera_a_rede(db_session,b
     assert m.vendedor(cs[0].id,fs[0].id,REF)==bruno.id
     assert m.bloqueada(cs[1].id,fs[0].id,REF)
     assert m.bloqueada(cs[2].id,fs[0].id,REF)
-    alertas=ComercialService(db_session).alertas()
+    alertas=ServicoComercial(db_session).alertas()
     assert not any(a['cliente_id']==cs[0].id and a['fabrica_id']==fs[0].id for a in alertas)
     assert not any(a['cliente_id']==cs[2].id and a['fabrica_id']==fs[0].id for a in alertas)
     r.excecoes_clientes=[cs[2].id];db_session.commit()
@@ -168,8 +168,8 @@ def test_excecao_carlos_em_outra_fabrica_libera_cibra_so_durante_vigencia(db_ses
     assert m.vendedor(cs[0].id,fs[0].id,REF)==carlos.id
     assert not m.bloqueada(cs[0].id,fs[0].id,date(2026,7,1))
     assert not m.bloqueada(cs[0].id,fs[0].id,date(2026,7,1),consolidar=False)
-    assert ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=date(2026,7,1))['resumo_fabricas']
-    assert ColaborativoService(db_session).recomendar_produtos_cliente(cs[0].id,ref_date=date(2026,7,1))
+    assert ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=date(2026,7,1))['resumo_fabricas']
+    assert ServicoRecomendacaoColaborativa(db_session).recomendar_produtos_cliente(cs[0].id,data_referencia=date(2026,7,1))
     assert sum(v.valor_total for v in db_session.query(Venda).filter(Venda.cliente_id.in_([cs[0].id,cs[1].id])))==40
 
 
@@ -183,12 +183,12 @@ def test_substituicao_opcional_respeita_compra_e_referencia_sem_alterar_financei
     assert motor.produto(ps[0].id,cs[0].id,date(2026,6,30))==ps[0].id
     assert motor.produto(ps[0].id,cs[0].id,REF,date(2026,1,1))==(ps[1].id if unificar else ps[0].id)
     assert motor.produto(ps[0].id,cs[0].id,REF,date(2026,7,1))==ps[1].id
-    pos=AnaliseService(db_session,date(2026,7,1),REF).produtos_posicao(REF)
+    pos=ServicoAnalises(db_session,date(2026,7,1),REF).produtos_posicao(REF)
     assert pos[(cs[0].id,ps[1].id)]['datas']==(4 if unificar else 2)
     assert ((cs[0].id,ps[0].id) in pos) is (not unificar)
-    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=REF)
+    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=REF)
     assert ficha['valor_comprado']==40
-    sugestoes=ColaborativoService(db_session).recomendar_produtos_cliente(cs[0].id,ref_date=REF)
+    sugestoes=ServicoRecomendacaoColaborativa(db_session).recomendar_produtos_cliente(cs[0].id,data_referencia=REF)
     assert not {ps[0].id,ps[1].id} & {p['produto_id'] for p in sugestoes}
     assert db_session.query(ItemVenda).filter(ItemVenda.produto_id==ps[0].id).count()==4
 
@@ -200,7 +200,7 @@ def test_pedido_sem_itens_na_rede_sinaliza_incerteza_ate_recompra_conhecida(db_s
     db_session.add(Venda(cliente_id=cs[1].id,fabrica_id=fs[0].id,numero_pedido='EV-sem-itens',data_venda=date(2026,10,12),valor_total=150))
     db_session.commit()
     monkeypatch.setattr('src.backend.app.services.comercial_service.hoje_comercial',lambda:REF)
-    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=REF)
+    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=REF)
     assert ficha['valor_comprado']==190 and ficha['clientes_agrupados']==2
     assert ficha['produtos_em_abandono']==[]
     assert {p['sku'] for p in ficha['produtos_sem_confirmacao']}=={'21001','21053'}
@@ -208,10 +208,10 @@ def test_pedido_sem_itens_na_rede_sinaliza_incerteza_ate_recompra_conhecida(db_s
     resposta=client.get(f'/api/v1/clientes/{cs[0].id}',headers={'Authorization':f'Bearer {token_admin}'})
     assert resposta.status_code==200
     assert {p['sku'] for p in resposta.json()['produtos_sem_confirmacao']}=={'21001','21053'}
-    assert not [a for a in ComercialService(db_session).alertas() if a['cliente_id']==cs[0].id and a['tipo']=='PRODUTO_EM_RISCO']
-    assert AnaliseService(db_session,date(2026,9,29),REF).posicao(REF,{cs[0].id})['itens_sem_confirmacao']==2
+    assert not [a for a in ServicoComercial(db_session).alertas() if a['cliente_id']==cs[0].id and a['tipo']=='PRODUTO_EM_RISCO']
+    assert ServicoAnalises(db_session,date(2026,9,29),REF).posicao(REF,{cs[0].id})['itens_sem_confirmacao']==2
     comprar(0,0,'2026-10-13');db_session.commit()
-    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=REF)
+    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=REF)
     assert {p['sku'] for p in ficha['produtos_sem_confirmacao']}=={'21053'}
 
 
@@ -232,13 +232,13 @@ def test_mesma_rede_nao_e_vizinha_e_compra_futura_nao_entra_no_perfil(db_session
     futuro=Produto(fabrica_id=fs[0].id,sku='FUTURO',nome='Produto futuro');db_session.add(futuro);db_session.flush()
     v=Venda(cliente_id=cs[2].id,fabrica_id=fs[0].id,numero_pedido='futuro',data_venda=date(2099,1,1),valor_total=10)
     db_session.add(v);db_session.flush();db_session.add(ItemVenda(venda_id=v.id,produto_id=futuro.id,quantidade=1,preco_unitario=10));db_session.commit()
-    s=ColaborativoService(db_session)
+    s=ServicoRecomendacaoColaborativa(db_session)
     perfis=s._carregar_perfis_consumo(REF)
     assert len(perfis)==2 and perfis['rede:rede boreal'][ps[1].id]==1
     assert all(futuro.id not in p for p in perfis.values())
-    assert len(s.encontrar_grupos_similares(cs[0].id,ref_date=REF))==1
-    assert {r['produto_id'] for r in s.recomendar_produtos_cliente(cs[0].id,ref_date=REF)}=={ps[2].id}
-    assert s.recomendar_produtos_cliente(cs[0].id,ref_date=date(2025,12,31))==[]
+    assert len(s.encontrar_grupos_similares(cs[0].id,data_referencia=REF))==1
+    assert {r['produto_id'] for r in s.recomendar_produtos_cliente(cs[0].id,data_referencia=REF)}=={ps[2].id}
+    assert s.recomendar_produtos_cliente(cs[0].id,data_referencia=date(2025,12,31))==[]
 
 
 def test_api_excecoes_normaliza_clientes_valida_vendedores_e_lista_nomes(client,token_admin,db_session,base_regras):

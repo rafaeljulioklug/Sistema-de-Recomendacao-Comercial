@@ -1,19 +1,19 @@
 from datetime import date,timedelta
 import pytest
 from src.backend.app.models import Cliente,Fabrica,Produto,Venda,ItemVenda,Vendedor
-from src.backend.app.services.analise_service import AnaliseService,hoje_comercial
+from src.backend.app.services.analise_service import ServicoAnalises,hoje_comercial
 
 BASE=date(2026,9,29)
 FIM=date(2026,10,13)
 
 
 def test_cnpjs_da_mesma_rede_nao_viram_novos_clientes_ou_falsos_inativos(db_session,historico):
-    from src.backend.app.services.comercial_service import ComercialService
+    from src.backend.app.services.comercial_service import ServicoComercial
     from src.backend.app.services.cliente_service import ClienteService
     cs=historico['clientes']
     cs[0].grupo_economico=cs[2].grupo_economico='Cliente comercial A'
     db_session.commit()
-    s=AnaliseService(db_session,BASE,FIM)
+    s=ServicoAnalises(db_session,BASE,FIM)
     d=s.comparativo(BASE)
     assert d['novos_clientes']==0
     assert d['antes']['clientes_total']==3
@@ -23,13 +23,13 @@ def test_cnpjs_da_mesma_rede_nao_viram_novos_clientes_ou_falsos_inativos(db_sess
     precos=s.relatorio('precos')['linhas']
     novo_cnpj=next(r for r in precos if r['preco']==50)
     assert novo_cnpj['cliente']=='Cliente comercial A' and novo_cnpj['anterior']==12
-    painel=ComercialService(db_session).painel('2026-10')
+    painel=ServicoComercial(db_session).painel('2026-10')
     assert painel['indicadores']['clientes_atendidos']==3
     assert painel['indicadores']['clientes_novos']==0
     assert len([r for r in painel['clientes'] if r['nome']=='Cliente comercial A'])==1
-    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,ref_date=FIM)
+    ficha=ClienteService(db_session).obter_dossie_cliente(cs[0].id,data_referencia=FIM)
     assert ficha['clientes_agrupados']==2 and len(ficha['cadastros_fiscais'])==2
-    fiscal=ClienteService(db_session).obter_dossie_cliente(cs[2].id,ref_date=FIM,agrupar_rede=False)
+    fiscal=ClienteService(db_session).obter_dossie_cliente(cs[2].id,data_referencia=FIM,agrupar_rede=False)
     assert fiscal['valor_comprado']==50 and fiscal['clientes_agrupados']==1
 
 
@@ -37,7 +37,7 @@ def test_ciclo_de_produto_combina_datas_distintas_dos_cnpjs(db_session,historico
     cs=historico['clientes']
     cs[0].grupo_economico=cs[3].grupo_economico='Rede unificada'
     db_session.commit()
-    s=AnaliseService(db_session,BASE,FIM)
+    s=ServicoAnalises(db_session,BASE,FIM)
     produtos=s.produtos_posicao(BASE-timedelta(days=1))
     assert len(produtos)==2  # 3 datas iguais nos dois CNPJs contam uma vez.
     produto=next(r for chave,r in produtos.items() if chave[0]==cs[0].id)
@@ -48,7 +48,7 @@ def test_ciclo_de_produto_combina_datas_distintas_dos_cnpjs(db_session,historico
 
 
 def test_central_e_lista_exibem_uma_rede_apesar_de_cnpj_antigo_inativo(client,token_admin,db_session):
-    from src.backend.app.services.comercial_service import ComercialService
+    from src.backend.app.services.comercial_service import ServicoComercial
     from datetime import timedelta
     f=Fabrica(nome_fantasia='Fábrica única')
     cs=[Cliente(razao_social='Cadastro '+str(i),grupo_economico='Rede ativa') for i in range(2)]
@@ -56,7 +56,7 @@ def test_central_e_lista_exibem_uma_rede_apesar_de_cnpj_antigo_inativo(client,to
     for i,dias in enumerate([120,2]):
         db_session.add(Venda(numero_pedido=str(i),cliente_id=cs[i].id,fabrica_id=f.id,data_venda=hoje_comercial()-timedelta(days=dias),valor_total=10))
     db_session.commit()
-    assert ComercialService(db_session).alertas()==[]
+    assert ServicoComercial(db_session).alertas()==[]
     h={'Authorization':f'Bearer {token_admin}'}
     lista=client.get('/api/v1/comercial/clientes',headers=h).json()
     assert lista['total']==1 and lista['itens'][0]['cadastros_fiscais']==2
@@ -95,7 +95,7 @@ def historico(db_session):
 
 
 def test_comparativo_sem_vazamento_futuro_com_coorte_fixa(db_session,historico):
-    d=AnaliseService(db_session,BASE,FIM).comparativo(BASE)
+    d=ServicoAnalises(db_session,BASE,FIM).comparativo(BASE)
     assert d['base']=='2026-09-28' and d['dias_periodo']==15
     assert d['periodo_antes']=={'inicio':'2026-09-14','fim':'2026-09-28'}
     assert d['antes']['clientes_total']==d['depois']['clientes_total']==3
@@ -109,37 +109,37 @@ def test_comparativo_sem_vazamento_futuro_com_coorte_fixa(db_session,historico):
 
 
 def test_carteira_vendedor_inicial_nao_muda_com_transferencia(db_session,historico):
-    d=AnaliseService(db_session,BASE,FIM,vendedor_id=historico['vendedores'][0].id).comparativo(BASE)
+    d=ServicoAnalises(db_session,BASE,FIM,vendedor_id=historico['vendedores'][0].id).comparativo(BASE)
     assert d['antes']['clientes_total']==d['depois']['clientes_total']==3
     assert d['depois']['clientes_inativos']==0
 
 
 def test_mapa_fabrica_mostra_cliente_que_nunca_comprou_nela(db_session,historico):
     h=historico
-    d=AnaliseService(db_session,BASE,FIM,fabrica_id=h['fabricas'][0].id).relatorio('mapa',status='Sem compra')
+    d=ServicoAnalises(db_session,BASE,FIM,fabrica_id=h['fabricas'][0].id).relatorio('mapa',status='Sem compra')
     assert any(r['cliente']=='Ativo' for r in d['linhas'])
     assert all(r['status']=='Sem compra' and r['ultima'] is None for r in d['linhas'])
 
 
 def test_mapa_padrao_somente_relacoes_com_compra_sem_excluir_inativas(db_session,historico):
-    s=AnaliseService(db_session,BASE,FIM)
+    s=ServicoAnalises(db_session,BASE,FIM)
     padrao=s.relatorio('mapa')
     completo=s.relatorio('mapa',incluir_sem_compra=True)
     assert padrao['total']==5 and completo['total']==8
     assert all(r['ultima'] is not None and r['status']!='Sem compra' for r in padrao['linhas'])
-    historico_anterior=AnaliseService(db_session,date(2026,9,1),date(2026,9,28)).relatorio('mapa')
+    historico_anterior=ServicoAnalises(db_session,date(2026,9,1),date(2026,9,28)).relatorio('mapa')
     assert len([r for r in historico_anterior['linhas'] if r['status']=='Inativo'])==2
 
 
 def test_inatividade_historica_nao_usa_compras_posteriores(db_session,historico):
-    d=AnaliseService(db_session,date(2026,9,1),date(2026,9,28)).relatorio('inativos')
+    d=ServicoAnalises(db_session,date(2026,9,1),date(2026,9,28)).relatorio('inativos')
     assert {r['cliente'] for r in d['linhas']}=={'Recuperado','Sem confirmação'}
     assert all(r['dias']>=90 for r in d['linhas'])
     assert 'Novo' not in {r['cliente'] for r in d['linhas']}
 
 
 def test_preco_anterior_fora_do_periodo_mesmo_cliente_e_fabrica(db_session,historico):
-    d=AnaliseService(db_session,BASE,FIM,fabrica_id=historico['fabricas'][0].id).relatorio('precos',codigo='SKU-1')
+    d=ServicoAnalises(db_session,BASE,FIM,fabrica_id=historico['fabricas'][0].id).relatorio('precos',codigo='SKU-1')
     r=next(r for r in d['linhas'] if r['cliente']=='Recuperado')
     assert r['preco']==12 and r['anterior']==10 and r['variacao']==20
     assert all(r['preco']!=999 for r in d['linhas'])
@@ -148,7 +148,7 @@ def test_preco_anterior_fora_do_periodo_mesmo_cliente_e_fabrica(db_session,histo
 
 
 def test_regioes_compara_mesma_duracao_e_nao_inclui_desconhecidas_na_media(db_session,historico):
-    d=AnaliseService(db_session,date(2026,10,1),FIM,vendedor_id=historico['vendedores'][0].id).relatorio('regioes')
+    d=ServicoAnalises(db_session,date(2026,10,1),FIM,vendedor_id=historico['vendedores'][0].id).relatorio('regioes')
     b=next(r for r in d['linhas'] if r['regiao']=='Região B')
     assert b['anterior']==100 and b['atual']==20 and b['variacao']==-80
     assert b['clientes']==1 and b['diferenca_media']==-.5
@@ -157,7 +157,7 @@ def test_regioes_compara_mesma_duracao_e_nao_inclui_desconhecidas_na_media(db_se
 
 
 def test_resultado_reativacao_cliente_diferente_de_fabrica(db_session,historico):
-    s=AnaliseService(db_session,BASE,FIM)
+    s=ServicoAnalises(db_session,BASE,FIM)
     global_=next(r for r in s.relatorio('reativacoes')['linhas'] if r['cliente']=='Recuperado')
     fabrica=next(r for r in s.relatorio('reativacoes',escopo='fabrica')['linhas'] if r['cliente']=='Recuperado')
     assert global_['novos_pedidos']==1 and global_['valor_posterior']==37
@@ -177,7 +177,7 @@ def test_reativacoes_repetidas_nao_duplicam_faturamento(db_session,historico):
     for i,(data,valor) in enumerate([('2026-01-01',20),('2026-04-05',100),('2026-05-01',50),('2026-07-31',200)]):
         db_session.add(Venda(numero_pedido='RE-'+str(i),cliente_id=c.id,fabrica_id=f.id,data_venda=date.fromisoformat(data),valor_total=valor))
     db_session.commit()
-    d=AnaliseService(db_session,date(2026,4,1),FIM,rede='Somente reincidente').relatorio('reativacoes')
+    d=ServicoAnalises(db_session,date(2026,4,1),FIM,rede='Somente reincidente').relatorio('reativacoes')
     assert len(d['linhas'])==2 and sum(r['valor_posterior'] for r in d['linhas'])==350
 
 

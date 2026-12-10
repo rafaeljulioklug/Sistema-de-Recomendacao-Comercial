@@ -6,7 +6,7 @@ import pytest
 
 from src.backend.app.models import Cliente, Fabrica, ItemVenda, Produto, Venda
 from src.backend.app.services.cliente_service import ClienteService
-from src.backend.app.services.comercial_service import ComercialService
+from src.backend.app.services.comercial_service import ServicoComercial
 
 
 REF = date(2026, 11, 11)
@@ -73,7 +73,7 @@ def alertas(db, *pedidos, ciclo_produto=None):
         if ciclo_produto:
             db.add(ItemVenda(venda_id=venda.id, produto_id=produto.id, quantidade=1, preco_unitario=100))
     db.commit()
-    return {a["tipo"] for a in ComercialService(db).alertas()}
+    return {a["tipo"] for a in ServicoComercial(db).alertas()}
 
 
 # Alerta da fábrica: aviso a partir de 76 dias e inatividade a partir de 90 dias.

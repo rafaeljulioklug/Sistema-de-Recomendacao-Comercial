@@ -2,13 +2,13 @@ import pandas as pd
 import pytest
 
 from src.backend.app.models import Fabrica, Produto, Venda
-from src.backend.app.services.excel_service import ExcelService
+from src.backend.app.services.excel_service import ServicoImportacaoPlanilhas
 
 
 @pytest.fixture(autouse=True)
 def ibge_sem_rede(monkeypatch):
-    from src.backend.app.services.ibge_service import IBGEService
-    monkeypatch.setattr(IBGEService, "obter_regiao_imediata", lambda cidade, uf: None)
+    from src.backend.app.services.ibge_service import ServicoRegioesIBGE
+    monkeypatch.setattr(ServicoRegioesIBGE, "obter_regiao_imediata", lambda cidade, uf: None)
 
 
 def cabecalho(pedido, fabrica="Fábrica A", cnpj="11111111000111", cliente="Cliente Alfa"):
@@ -29,7 +29,7 @@ def base(db_session):
                      cliente="Cliente Alfa" if p == "1" else "Cliente Beta") for p in cestas_a]
     cab += [cabecalho(p, "Fábrica B") for p in cestas_b]
     itens = [item(p, s) for p, skus in {**cestas_a, **cestas_b}.items() for s in skus]
-    ExcelService(db_session)._validar_e_salvar(pd.DataFrame(cab), pd.DataFrame(itens))
+    ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(pd.DataFrame(cab), pd.DataFrame(itens))
     produtos = {p.sku: p.id for p in db_session.query(Produto)}
     # O pedido 1 é do Cliente Alfa, que também comprou da Fábrica B.
     cliente_id = db_session.query(Venda).filter_by(numero_pedido="1").one().cliente_id

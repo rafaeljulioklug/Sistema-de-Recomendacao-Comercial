@@ -10,9 +10,9 @@ def main():
     from alembic import command
     from alembic.config import Config
     from alembic.script import ScriptDirectory
-    from src.backend.app.core.database import engine
+    from src.backend.app.core.database import motor_banco
     esquema = "codex_check_" + uuid.uuid4().hex
-    with engine.connect() as connection:
+    with motor_banco.connect() as connection:
         # DDL transacional: o esquema e todos os objetos são descartados por rollback.
         transaction = connection.begin()
         try:

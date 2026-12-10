@@ -5,10 +5,10 @@ import pytest
 
 from src.backend.app.models import Cliente, Fabrica, ItemVenda, Produto, Venda, Vendedor
 from src.backend.app.schemas.cliente import ClienteDetalhesOut
-from src.backend.app.services.analise_service import AnaliseService
+from src.backend.app.services.analise_service import ServicoAnalises
 from src.backend.app.services.cliente_service import ClienteService
-from src.backend.app.services.excel_service import ExcelService
-from src.backend.app.core.security import gerar_blind_index
+from src.backend.app.services.excel_service import ServicoImportacaoPlanilhas
+from src.backend.app.core.security import gerar_indice_documento
 
 
 REF = date(2026, 11, 9)
@@ -39,14 +39,14 @@ def test_aurora_aviso_identifica_pedido_real_da_mesma_fabrica_e_rede(db_session)
     registrar(db, fora, f, None, 'fora', 1)
     registrar(db, c, outra, None, 'outra-fabrica', 2)
     db.commit()
-    ficha = ClienteService(db).obter_dossie_cliente(c.id, ref_date=REF)
+    ficha = ClienteService(db).obter_dossie_cliente(c.id, data_referencia=REF)
     assert ficha['produtos_sem_confirmacao'] == []
     assert ficha['produtos_em_abandono'][0]['sku'] == '100'
     assert len(ficha['produtos_em_abandono'][0]['origem']['pedidos']) == 3
 
     sem_itens = registrar(db, filial, f, None, '10003', 10)
     db.commit()
-    ficha = ClienteDetalhesOut.model_validate(ClienteService(db).obter_dossie_cliente(c.id, ref_date=REF)).model_dump(mode='json')
+    ficha = ClienteDetalhesOut.model_validate(ClienteService(db).obter_dossie_cliente(c.id, data_referencia=REF)).model_dump(mode='json')
     assert ficha['produtos_em_abandono'] == []
     aviso = ficha['produtos_sem_confirmacao'][0]
     assert [v['pedido'] for v in aviso['pedidos_sem_itens']] == ['10003']
@@ -54,29 +54,29 @@ def test_aurora_aviso_identifica_pedido_real_da_mesma_fabrica_e_rede(db_session)
     assert aviso['pedidos_sem_itens'][0]['cnpj_cpf'] == filial.cnpj_cpf
     assert len(aviso['origem']['pedidos']) == 3
     # O detalhe fiscal não deve herdar a falta de itens de outra filial.
-    fiscal = ClienteService(db).obter_dossie_cliente(c.id, ref_date=REF, agrupar_rede=False)
+    fiscal = ClienteService(db).obter_dossie_cliente(c.id, data_referencia=REF, agrupar_rede=False)
     assert fiscal['produtos_sem_confirmacao'] == []
 
 
 def test_rede_criada_depois_reagrupa_pedidos_antigos_e_conferencia_informa(db_session):
     db = db_session
     c = Cliente(razao_social='Filial Cedro', cnpj_cpf='11111111000111',
-                cnpj_hash=gerar_blind_index('11111111000111'))
+                cnpj_hash=gerar_indice_documento('11111111000111'))
     filial = Cliente(razao_social='Bergler', grupo_economico='Cedro')
     f = Fabrica(nome_fantasia='Cibra')
     db.add_all([c, filial, f]); db.flush()
     registrar(db, c, f, None, 'antigo', 210)
     registrar(db, filial, f, None, 'recente', 40)
     db.commit()
-    assert len(AnaliseService(db, REF, REF, fabrica_id=f.id).relatorio('inativos')['linhas']) == 1
+    assert len(ServicoAnalises(db, REF, REF, fabrica_id=f.id).relatorio('inativos')['linhas']) == 1
     cab = pd.DataFrame([dict(pedido='antigo', fabrica='Cibra', cliente='Filial Cedro', cnpj_cpf=c.cnpj_cpf,
                              data=REF-timedelta(days=210), valor_total=10, rede='Cedro')])
     itens = pd.DataFrame(columns=['pedido','sku','nome_produto','quantidade','preco_unitario'])
-    servico = ExcelService(db)
+    servico = ServicoImportacaoPlanilhas(db)
     antes = servico.conferir(cab, itens)
     assert antes['alteracoes_rede'][0]['rede_nova'] == 'Cedro'
     servico._validar_e_salvar(cab, itens)
-    assert AnaliseService(db, REF, REF, fabrica_id=f.id).relatorio('inativos')['linhas'] == []
+    assert ServicoAnalises(db, REF, REF, fabrica_id=f.id).relatorio('inativos')['linhas'] == []
     # Uma carga antiga sem rede não pode apagar o vínculo já definido.
     servico._validar_e_salvar(cab.assign(rede=None), itens)
     assert c.grupo_economico == 'Cedro'
@@ -85,7 +85,7 @@ def test_rede_criada_depois_reagrupa_pedidos_antigos_e_conferencia_informa(db_se
     futuro = REF + timedelta(days=60)
     from unittest.mock import patch
     with patch('src.backend.app.services.analise_service.hoje_comercial', return_value=futuro):
-        linha = AnaliseService(db, futuro, futuro, fabrica_id=f.id).relatorio('inativos')['linhas'][0]
+        linha = ServicoAnalises(db, futuro, futuro, fabrica_id=f.id).relatorio('inativos')['linhas'][0]
     assert linha['cliente'] == linha['rede'] == 'Cedro'
     assert linha['pedido'] == 'recente' and linha['cadastros'] == 2
     assert linha['cadastro'] == 'Bergler'
@@ -100,8 +100,8 @@ def test_filtro_vendedor_inativos_usa_ultimo_pedido_global(db_session):
     registrar(db, c, f, None, 'cibra', 120, antigo)
     registrar(db, c, outra, None, 'outra', 10, atual)
     db.commit()
-    assert len(AnaliseService(db, REF, REF, fabrica_id=f.id, vendedor_id=atual.id).relatorio('inativos')['linhas']) == 1
-    assert AnaliseService(db, REF, REF, fabrica_id=f.id, vendedor_id=antigo.id).relatorio('inativos')['linhas'] == []
+    assert len(ServicoAnalises(db, REF, REF, fabrica_id=f.id, vendedor_id=atual.id).relatorio('inativos')['linhas']) == 1
+    assert ServicoAnalises(db, REF, REF, fabrica_id=f.id, vendedor_id=antigo.id).relatorio('inativos')['linhas'] == []
 
 
 def test_mesmo_cnpj_com_redes_conflitantes_rejeita_carga(db_session):
@@ -109,7 +109,7 @@ def test_mesmo_cnpj_com_redes_conflitantes_rejeita_carga(db_session):
                              data=REF, valor_total=10, rede=rede) for i, rede in enumerate(['Cedro','Outra rede'])])
     itens = pd.DataFrame(columns=['pedido','sku','nome_produto','quantidade','preco_unitario'])
     with pytest.raises(ValueError, match='redes diferentes'):
-        ExcelService(db_session)._validar_e_salvar(cab, itens)
+        ServicoImportacaoPlanilhas(db_session)._validar_e_salvar(cab, itens)
     assert db_session.query(Venda).count() == 0
 
 
